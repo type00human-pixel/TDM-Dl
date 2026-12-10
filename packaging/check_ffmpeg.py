@@ -25,7 +25,12 @@ def check(executable: str) -> None:
             stream.writeframes(pcm)
         run("-i", str(wav), "-c:a", "flac", str(flac))
         run("-i", str(flac), "-c:a", "alac", str(alac))
-        decoded = run("-i", str(alac), "-f", "s16le", "-c:a", "pcm_s16le", "pipe:1")
+        decoded_wav = root / "decoded.wav"
+        run("-i", str(alac), "-c:a", "pcm_s16le", str(decoded_wav))
+        with wave.open(str(decoded_wav), "rb") as stream:
+            if stream.getframerate() != 96000 or stream.getnchannels() != 2:
+                raise RuntimeError("Bundled FFmpeg changed the audio resolution")
+            decoded = stream.readframes(stream.getnframes())
         if decoded != pcm:
             raise RuntimeError("Bundled FFmpeg changed the decoded PCM")
         run("-i", str(wav), "-c:a", "aac", str(root / "aac.m4a"))
