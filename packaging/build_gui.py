@@ -49,6 +49,10 @@ def main() -> None:
     entry = app / ("Contents/MacOS/TDM-Dl" if system == "Darwin" else "TDM-Dl.exe")
     if not entry.is_file():
         parser.error(f"GUI executable missing: {entry}")
+    bundled = app / ("Contents/Frameworks/vendor/ffmpeg" if system == "Darwin" else "_internal/vendor/ffmpeg.exe")
+    if not bundled.is_file():
+        parser.error(f"Bundled FFmpeg missing: {bundled}")
+    run(sys.executable, str(ROOT / "packaging/check_ffmpeg.py"), str(bundled))
     run(sys.executable, "-m", "poetry", "build", "--format", "sdist")
     source = ROOT / "dist" / f"tdm_dl-{version}.tar.gz"
     releases = ROOT / "dist" / "releases"
@@ -66,7 +70,7 @@ def main() -> None:
 Official release of the TDM Downloader desktop GUI.
 Extract the entire ZIP. Move TDM-Dl.app to Applications on macOS,
 or keep the complete TDM-Dl folder together and run TDM-Dl.exe on Windows.
-Python is included. FFmpeg is separate; configure its path in Preferences.
+Python and FFmpeg are included. No separate FFmpeg installation is required.
 Use your own TIDAL account. Media access depends on your subscription.
 This build is not notarized by Apple or signed with a Windows publisher certificate.
 Report compatibility issues with your OS version and CPU architecture.
@@ -78,6 +82,17 @@ AGPL-3.0-only. License, original credits, corresponding source and build scripts
         z.writestr("README-FIRST.txt", note)
         for file in [ROOT / "LICENSE", ROOT / "CREDITS.md", source]:
             z.write(file, file.name)
+        for name in [
+            "ffmpeg-7.1.3.tar.xz",
+            "LICENSE-FFmpeg.txt",
+            "configure-options.txt",
+            "config.log",
+            "version.txt",
+            "license.txt",
+        ]:
+            file = ROOT / "build/vendor/ffmpeg" / name
+            z.write(file, "FFmpeg/" + name)
+        z.write(ROOT / "packaging/build_ffmpeg.sh", "FFmpeg/build_ffmpeg.sh")
     with zipfile.ZipFile(archive) as z:
         bad = z.testzip()
         if bad:

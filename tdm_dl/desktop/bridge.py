@@ -28,6 +28,7 @@ from tidalapi.session import Session
 from tdm_dl.constants import REQUESTS_TIMEOUT_SEC, AudioFormat, CoverDimensions, QualityVideo
 from tdm_dl.desktop.account import DesktopAccount
 from tdm_dl.desktop.links import tidal_reference
+from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.logger import logger_gui
 from tdm_dl.model.cfg import HelpSettings
 from tdm_dl.model.cfg import Settings as ModelSettings
@@ -849,6 +850,7 @@ class MusicBridge(QtCore.QObject):
         require_valid(1 <= current["downloads_concurrent_max"] <= 20, "Concurrent downloads must be between 1 and 20.")
         require_valid(0 <= current["album_track_num_pad_min"] <= 99, "Track number padding must be between 0 and 99.")
         require_valid(bool(current["download_base_path"].strip()), "Choose a download folder.")
+        current["path_binary_ffmpeg"] = resolve_ffmpeg(current["path_binary_ffmpeg"])
         require_valid(
             current["audio_format"] != AudioFormat.ALAC or bool(current["path_binary_ffmpeg"].strip()),
             "Choose the FFmpeg executable for Apple Lossless output.",

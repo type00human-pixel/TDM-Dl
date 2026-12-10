@@ -58,6 +58,7 @@ from tdm_dl.constants import (
 from tdm_dl.helper.camelot import format_initial_key
 from tdm_dl.helper.decryption import decrypt_file, decrypt_security_token
 from tdm_dl.helper.exceptions import MediaMissing
+from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.helper.path import (
     check_file_exists,
     format_path_media,
@@ -162,7 +163,7 @@ class Download:
         self.event_abort = event_abort
         self.event_run = event_run
 
-        if not self.settings.data.path_binary_ffmpeg and (
+        if not resolve_ffmpeg(self.settings.data.path_binary_ffmpeg) and (
             self.settings.data.video_convert_mp4 or self.settings.data.extract_flac
         ):
             self.settings.data.video_convert_mp4 = False
@@ -827,7 +828,7 @@ class Download:
             return False
 
         if isinstance(media, Track) and self._use_alac(media):
-            if not self.settings.data.path_binary_ffmpeg:
+            if not resolve_ffmpeg(self.settings.data.path_binary_ffmpeg):
                 self.fn_logger.error(f"Cannot save track {media.id} as ALAC: configure the FFmpeg path first.")
                 return False
             file_extension = AudioExtensions.M4A
@@ -1751,7 +1752,7 @@ class Download:
         self.fn_logger.debug(f"Converting video: {path_file.name} -> {path_file_out.name}")
 
         ffmpeg = (
-            FFmpeg(executable=self.settings.data.path_binary_ffmpeg)
+            FFmpeg(executable=resolve_ffmpeg(self.settings.data.path_binary_ffmpeg))
             .option("y")
             .option("hide_banner")
             .option("nostdin")
@@ -1794,7 +1795,7 @@ class Download:
         path_media_out: pathlib.Path = path_media_src.with_name(f"{path_media_src.stem}_alac.m4a")
         self.fn_logger.debug(f"Converting downloaded audio to Apple Lossless: {path_media_out.name}")
         ffmpeg: FFmpeg = (
-            FFmpeg(executable=self.settings.data.path_binary_ffmpeg)
+            FFmpeg(executable=resolve_ffmpeg(self.settings.data.path_binary_ffmpeg))
             .option("hide_banner")
             .option("nostdin")
             .input(url=path_media_src)
@@ -1815,7 +1816,7 @@ class Download:
         path_media_out = path_media_src.with_suffix(AudioExtensions.FLAC)
 
         ffmpeg = (
-            FFmpeg(executable=self.settings.data.path_binary_ffmpeg)
+            FFmpeg(executable=resolve_ffmpeg(self.settings.data.path_binary_ffmpeg))
             .option("hide_banner")
             .option("nostdin")
             .input(url=path_media_src)

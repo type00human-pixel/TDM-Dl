@@ -12,6 +12,7 @@ from tidalapi import Quality as QualityAudio
 from tdm_dl import __version__
 from tdm_dl.config import Settings
 from tdm_dl.constants import AudioFormat, CoverDimensions, QualityVideo
+from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.model.cfg import HelpSettings
 from tdm_dl.model.cfg import Settings as ModelSettings
 from tdm_dl.model.meta import ReleaseLatest
@@ -348,7 +349,7 @@ class DialogPreferences(QtWidgets.QDialog):
         Returns:
             str | None: Path to ffmpeg binary or None if not found.
         """
-        return shutil.which("ffmpeg")
+        return resolve_ffmpeg() or None
 
     def to_settings(self):
         for item in self.parameters_checkboxes:
