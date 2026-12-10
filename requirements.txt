@@ -1,0 +1,2 @@
+# Runtime dependencies come from pyproject.toml.
+-e .[gui]

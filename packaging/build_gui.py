@@ -1,0 +1,94 @@
+"""Build and package the GUI on its native OS and CPU; never publishes files."""
+
+import argparse
+import hashlib
+import platform
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args: str) -> None:
+    subprocess.run(args, cwd=ROOT, check=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected-arch", choices=["x86_64", "arm64"])
+    parser.add_argument("--package-only", type=Path, help="Package an existing native GUI build directory")
+    args = parser.parse_args()
+    system = platform.system()
+    arch = {"AMD64": "x86_64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+    if system not in {"Darwin", "Windows"}:
+        parser.error("Build this GUI on macOS or Windows.")
+    if args.expected_arch and arch != args.expected_arch:
+        parser.error(f"Python architecture is {arch}; expected {args.expected_arch}.")
+    label = f"macOS-{arch}" if system == "Darwin" else f"Windows-{arch}"
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    output = ROOT / "dist" / "gui-build" / label
+    if args.package_only:
+        output = args.package_only.resolve()
+    else:
+        run(
+            sys.executable,
+            "-m",
+            "PyInstaller",
+            "--noconfirm",
+            "--distpath",
+            str(output),
+            "--workpath",
+            str(ROOT / "build" / "gui" / label),
+            str(ROOT / "packaging/TDM-Dl.spec"),
+        )
+    app = output / ("TDM-Dl.app" if system == "Darwin" else "TDM-Dl")
+    entry = app / ("Contents/MacOS/TDM-Dl" if system == "Darwin" else "TDM-Dl.exe")
+    if not entry.is_file():
+        parser.error(f"GUI executable missing: {entry}")
+    run(sys.executable, "-m", "poetry", "build", "--format", "sdist")
+    source = ROOT / "dist" / f"tdm_dl-{version}.tar.gz"
+    releases = ROOT / "dist" / "releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    archive = releases / f"TDM-Downloader-GUI-{version}-{label}.zip"
+    if system == "Darwin":
+        run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(archive))
+    else:
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(app.rglob("*")):
+                if path.is_file():
+                    z.write(path, path.relative_to(output))
+    note = f"""TDM Downloader GUI {version} / {label}
+
+Official release of the TDM Downloader desktop GUI.
+Extract the entire ZIP. Move TDM-Dl.app to Applications on macOS,
+or keep the complete TDM-Dl folder together and run TDM-Dl.exe on Windows.
+Python is included. FFmpeg is separate; configure its path in Preferences.
+Use your own TIDAL account. Media access depends on your subscription.
+This build is not notarized by Apple or signed with a Windows publisher certificate.
+Report compatibility issues with your OS version and CPU architecture.
+
+Support (optional): https://ko-fi.com/tdm_downloader
+AGPL-3.0-only. License, original credits, corresponding source and build scripts included.
+"""
+    with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("README-FIRST.txt", note)
+        for file in [ROOT / "LICENSE", ROOT / "CREDITS.md", source]:
+            z.write(file, file.name)
+    with zipfile.ZipFile(archive) as z:
+        bad = z.testzip()
+        if bad:
+            raise RuntimeError(f"Corrupt ZIP member: {bad}")
+    h = hashlib.sha256()
+    with archive.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    archive.with_suffix(".sha256").write_text(f"{h.hexdigest()}  {archive.name}\n")
+    print(f"GUI archive ready: {archive}")
+
+
+if __name__ == "__main__":
+    main()
