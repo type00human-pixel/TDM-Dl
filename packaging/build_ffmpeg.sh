@@ -34,7 +34,7 @@ case "$(uname -s)" in
 esac
 printf '%s\n' "${opts[@]}" > "$stage/configure-options.txt"
 ./configure "${opts[@]}"
-make -j"$jobs" ffmpeg
+make -j"$jobs" "$binary"
 cp "$binary" "$stage/$binary"
 cp COPYING.LGPLv2.1 "$stage/LICENSE-FFmpeg.txt"
 cp ffbuild/config.log "$stage/config.log"
