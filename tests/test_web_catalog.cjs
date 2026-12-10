@@ -29,3 +29,15 @@ context.state.catalogQuality="Low";
 assert.deepEqual(ids(), []);
 assert.equal(data.items[0].id,"1");
 console.log("Catalog date/title/count sorting, quality filters, and source preservation passed.");
+
+vm.runInContext(source.slice(source.indexOf("function formatDuration("), source.indexOf("function trackTable(")), context);
+assert.equal(context.formatDuration(49212), "13:40:12");
+assert.equal(context.formatDuration(240), "4:00");
+assert.equal(context.formatDuration(undefined), "—");
+context.state.catalogQuality="all";
+context.state.catalogSort="duration";
+context.state.catalogDirection=1;
+const timed={items:[{id:"1",duration:900},{id:"2",duration:120},{id:"3",duration:3600}]};
+assert.deepEqual(Array.from(context.catalogItems(timed), x=>x.id),["2","1","3"]);
+context.state.catalogDirection=-1;
+assert.deepEqual(Array.from(context.catalogItems(timed), x=>x.id),["3","1","2"]);

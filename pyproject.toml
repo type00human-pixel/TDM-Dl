@@ -2,7 +2,7 @@
 name = "tdm-dl"
 authors = [{ name = "Robert Honz", email = "cen.sored@gmail.com" }]
 maintainers = [{ name = "humantype00" }]
-version = "0.34.2"
+version = "0.34.3"
 description = "TDM Downloader: desktop music discovery and downloads."
 readme = "README.md"
 license = "AGPL-3.0-only"

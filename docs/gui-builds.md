@@ -1,6 +1,6 @@
 # Native GUI builds
 
-TDM Downloader 0.34.2 is distributed as a desktop GUI release.
+TDM Downloader 0.34.3 is distributed as a desktop GUI release.
 Each OS/CPU needs its own executable build.
 
 ## Local builds

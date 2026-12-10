@@ -633,7 +633,7 @@ class MusicBridge(QtCore.QObject):
             payload (dict[str, Any]): Media kind and identifier.
 
         Returns:
-            dict[str, Any]: Header and up to 100 displayed children.
+            dict[str, Any]: Header and all available tracks, fetched in provider-sized pages.
         """
         media: Any = self._resolve(payload)
         if isinstance(media, Artist):
@@ -643,19 +643,25 @@ class MusicBridge(QtCore.QObject):
             offset: Any = payload.get("offset", 0)
             require_valid(type(offset) is int and 0 <= offset <= 10000, "Invalid page offset.")
             return self._artist_detail(media, section, offset)
-        if isinstance(media, Album):
-            children: list[Any] = media.tracks(limit=100)
-        elif isinstance(media, Playlist):
-            children = media.tracks(limit=100)
+        if isinstance(media, Album | Playlist):
+            children: list[Any] = []
+            track_offset: int = 0
+            while True:
+                batch: list[Any] = media.tracks(limit=100, offset=track_offset)
+                children.extend(batch)
+                track_offset += len(batch)
+                if len(batch) < 100:
+                    break
         elif isinstance(media, Mix):
-            children = media.items()[:100]
+            children = media.items()
         else:
             children = [media]
-        return {
-            "media": media_payload(media),
-            "items": [media_payload(item) for item in children],
-            "limited": len(children) >= 100,
-        }
+        items: list[dict[str, Any]] = [media_payload(item) for item in children]
+        header: dict[str, Any] = media_payload(media)
+        if isinstance(media, Album | Playlist | Mix):
+            header["track_count"] = len(items)
+            header["duration"] = sum(item["duration"] for item in items)
+        return {"media": header, "items": items, "limited": False}
 
     def _resolve(self, payload: dict[str, Any]) -> Any:
         """Load a supported media object.
