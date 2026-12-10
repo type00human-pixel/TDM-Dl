@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest>=9,<10
+black>=25.11,<26
+ruff>=0.15,<1
+pyright>=1.1.398,<2
+pyinstaller>=6,<7
+poetry>=2,<3

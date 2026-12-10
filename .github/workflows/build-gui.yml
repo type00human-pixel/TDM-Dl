@@ -1,0 +1,46 @@
+name: Build desktop GUI (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+            python_arch: x64
+            name: macOS-Intel
+          - runner: macos-15
+            arch: arm64
+            python_arch: arm64
+            name: macOS-Apple-Silicon
+          - runner: windows-2022
+            arch: x86_64
+            python_arch: x64
+            name: Windows-x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.python_arch }}
+      - name: Install build tools and app
+        run: python -m pip install ".[gui]" "pyinstaller>=6,<7" "poetry>=2,<3"
+      - name: Build native GUI and source archive
+        run: python packaging/build_gui.py --expected-arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-${{ matrix.name }}
+          path: |
+            dist/releases/TDM-Downloader-GUI-*.zip
+            dist/releases/TDM-Downloader-GUI-*.sha256
+          if-no-files-found: error
+          retention-days: 14
