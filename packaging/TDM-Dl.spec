@@ -6,6 +6,10 @@ import tomllib
 project_root = Path(SPECPATH).parent
 ui_path = project_root / "tdm_dl" / "ui"
 version = tomllib.loads((project_root / "pyproject.toml").read_text())["project"]["version"]
+ffmpeg_stage = project_root / "build/vendor/ffmpeg"
+ffmpeg_binary = ffmpeg_stage / ("ffmpeg.exe" if sys.platform == "win32" else "ffmpeg")
+if not ffmpeg_binary.is_file():
+    raise RuntimeError("Build bundled FFmpeg first: bash packaging/build_ffmpeg.sh")
 a = Analysis(
     [str(project_root / "tdm_dl" / "gui.py")],
     pathex=[str(project_root)],
@@ -15,6 +19,7 @@ a = Analysis(
         (str(project_root / "LICENSE"), "."),
         (str(project_root / "CREDITS.md"), "."),
     ],
+    binaries=[(str(ffmpeg_binary), "vendor")],
     hiddenimports=[],
     hookspath=[],
     runtime_hooks=[],

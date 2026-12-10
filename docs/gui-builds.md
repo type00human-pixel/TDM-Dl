@@ -14,7 +14,7 @@ python packaging/build_gui.py
 
 Outputs are named `TDM-Downloader-GUI-VERSION-PLATFORM-ARCH.zip` in `dist/releases`.
 The complete app folder, corresponding source, credits, license, instructions and
-SHA-256 sidecar are included. FFmpeg is not bundled.
+SHA-256 sidecar are included. FFmpeg 7.1.3 is built from pinned upstream source and bundled. Run `bash packaging/build_ffmpeg.sh` before building locally (MSYS2/MinGW64 on Windows). The ZIP includes its matching source, LGPL license and build options.
 
 ## Private GitHub builds
 

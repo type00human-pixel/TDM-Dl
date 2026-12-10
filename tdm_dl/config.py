@@ -16,6 +16,7 @@ from tdm_dl.constants import (
     ATMOS_REQUEST_QUALITY,
 )
 from tdm_dl.helper.decorator import SingletonMeta
+from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.helper.path import path_config_base, path_file_settings, path_file_token
 from tdm_dl.model.cfg import Settings as ModelSettings
 from tdm_dl.model.cfg import Token as ModelToken
@@ -90,6 +91,7 @@ class Settings(BaseConfig, metaclass=SingletonMeta):
         self.cls_model = ModelSettings
         self.file_path = path_file_settings()
         self.read(self.file_path)
+        self.data.path_binary_ffmpeg = resolve_ffmpeg(self.data.path_binary_ffmpeg)
 
 
 class Tidal(BaseConfig, metaclass=SingletonMeta):
