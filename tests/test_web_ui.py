@@ -613,3 +613,37 @@ def test_share_html_bridge_does_not_execute_or_fetch_input(bridge: MusicBridge) 
     }
     with pytest.raises(InterfaceError):
         bridge._shared_reference({"text": "x" * 20001})
+
+
+@pytest.mark.parametrize("kind", ["album", "playlist"])
+@pytest.mark.parametrize("count", [0, 100, 206])
+def test_detail_loads_all_track_pages_and_duration(bridge: MusicBridge, kind: str, count: int) -> None:
+    """Lists beyond 100 keep order and repetitions and report their complete duration."""
+    from tidalapi.album import Album
+    from tidalapi.playlist import Playlist
+
+    media: Any = MagicMock(spec=Album if kind == "album" else Playlist)
+    media.id = "collection"
+    media.name = "Collection"
+    media.duration = 0
+    media.album = None
+    media.artist = None
+    media.media_metadata_tags = []
+    media.num_tracks = count
+    media.image.return_value = "https://resources.tidal.com/cover.jpg"
+    track: Any = MagicMock(spec=Track)
+    track.id = 1
+    track.name = "Repeated track"
+    track.duration = 240
+    track.artist = None
+    track.album = None
+    track.media_metadata_tags = []
+    entries: list[Any] = [track] * count
+    media.tracks.side_effect = lambda limit, offset: entries[offset : offset + limit]
+    getattr(bridge._controller.tidal.session, kind).return_value = media
+    result: dict[str, Any] = bridge._detail({"kind": kind, "id": "collection"})
+    assert len(result["items"]) == count
+    assert result["media"]["track_count"] == count
+    assert result["media"]["duration"] == count * 240
+    assert not result["limited"]
+    assert media.tracks.call_count == count // 100 + 1

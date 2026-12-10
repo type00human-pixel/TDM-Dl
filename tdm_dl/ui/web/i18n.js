@@ -50,6 +50,7 @@ window.TDM_I18N = (() => {
     "All releases table": "ตารางผลงานทั้งหมด",
     "Select all releases": "เลือกผลงานทั้งหมด",
     "Select all tracks": "เลือกเพลงทั้งหมด",
+    "tracks": "เพลง",
     "Download selected": "ดาวน์โหลดที่เลือก",
     "Download artist": "ดาวน์โหลดผลงานศิลปิน",
     "Download album": "ดาวน์โหลดอัลบั้ม",
