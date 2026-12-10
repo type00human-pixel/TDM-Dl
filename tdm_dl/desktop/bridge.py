@@ -497,6 +497,8 @@ class MusicBridge(QtCore.QObject):
         ]
         if isinstance(biography, dict):
             biography = biography.get("text", "")
+        if not isinstance(biography, str):
+            biography = ""
         return {
             "media": media_payload(artist),
             "sections": sections,

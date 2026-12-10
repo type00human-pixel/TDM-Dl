@@ -431,7 +431,21 @@ def test_guest_home_is_allowed_without_login(bridge: MusicBridge) -> None:
     )
 
 
-def test_artist_page_preserves_tidal_section_order_and_explicit(bridge: MusicBridge) -> None:
+@pytest.mark.parametrize(
+    ("biography", "expected_bio"),
+    [
+        ({"text": "<p>Biography &amp; music</p>"}, "Biography & music"),
+        ("<p>Biography</p>", "Biography"),
+        (None, ""),
+        ({"text": None}, ""),
+        ({}, ""),
+        ({"text": ["Unexpected biography"]}, ""),
+        (["Unexpected biography"], ""),
+    ],
+)
+def test_artist_page_preserves_tidal_section_order_and_explicit(
+    bridge: MusicBridge, biography: Any, expected_bio: str
+) -> None:
     """Artist releases remain grouped and explicit editions stay distinguishable."""
     from tidalapi.album import Album
     from tidalapi.artist import Artist
@@ -456,7 +470,7 @@ def test_artist_page_preserves_tidal_section_order_and_explicit(bridge: MusicBri
     album.image.return_value = "https://resources.tidal.com/album.jpg"
     bridge._controller.tidal.session.page.get.return_value = SimpleNamespace(
         categories=[
-            SimpleNamespace(title="", items=[SimpleNamespace(bio={"text": "<p>Biography</p>"})]),
+            SimpleNamespace(title="", items=[SimpleNamespace(bio=biography)]),
             SimpleNamespace(title="Featured Albums", items=[album]),
             SimpleNamespace(title="EP & Singles", items=[album]),
             SimpleNamespace(title="Top Tracks", items=[]),
@@ -466,7 +480,7 @@ def test_artist_page_preserves_tidal_section_order_and_explicit(bridge: MusicBri
     result: dict[str, Any] = bridge._artist_detail(artist)
     assert [section["title"] for section in result["sections"]] == ["Albums", "EP & Singles"]
     assert result["items"][0]["explicit"]
-    assert result["bio"].strip() == "Biography"
+    assert result["bio"].strip() == expected_bio
     bridge._controller.tidal.session.page.get.assert_called_once_with("pages/artist", params={"artistId": 77})
 
 
