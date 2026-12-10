@@ -2477,4 +2477,4 @@ gui = ["pyqtdarktheme-fork", "pyside6"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "047096ff93f82c72221958c537f5266b5390d502c5766c5ce14652cb4e5d011a"
+content-hash = "6c4f8acfb74429b11488b6e3c96d2691a760b95ff3993a2bc1b3e4e26fae6b44"

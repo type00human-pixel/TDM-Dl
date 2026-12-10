@@ -52,6 +52,7 @@ def main() -> None:
     bundled = app / ("Contents/Frameworks/vendor/ffmpeg" if system == "Darwin" else "_internal/vendor/ffmpeg.exe")
     if not bundled.is_file():
         parser.error(f"Bundled FFmpeg missing: {bundled}")
+    run(sys.executable, str(ROOT / "packaging/check_gui.py"), str(entry))
     run(sys.executable, str(ROOT / "packaging/check_ffmpeg.py"), str(bundled))
     run(sys.executable, "-m", "poetry", "build", "--format", "sdist")
     source = ROOT / "dist" / f"tdm_dl-{version}.tar.gz"

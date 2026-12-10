@@ -1,6 +1,6 @@
 # Native GUI builds
 
-TDM Downloader 0.34.0 is distributed as a desktop GUI release.
+TDM Downloader 0.34.1 is distributed as a desktop GUI release.
 Each OS/CPU needs its own executable build.
 
 ## Local builds
@@ -31,3 +31,5 @@ the matching source archive to app recipients, as included in each distribution.
 
 macOS packages are ad-hoc signed, not notarized. Windows packages do not have an
 Authenticode publisher signature. Native build success does not replace runtime testing.
+
+macOS GUI releases target macOS 13.0 and newer. PySide6 is pinned to 6.10.0 in both the GUI extra and build workflow. Every release must launch its actual main window and verify the WebEngine screen with an isolated config before it is packaged.
