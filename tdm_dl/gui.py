@@ -2654,6 +2654,10 @@ def gui_activate(tidal: Tidal | None = None) -> None:
         install_web_ui(window)
 
     window.show()
+    if "--smoke-test" in sys.argv:
+        from tdm_dl.desktop.smoke import check_window
+
+        check_window(app, window)
     # Update checks remain available from the Help menu.
 
     sys.exit(app.exec())

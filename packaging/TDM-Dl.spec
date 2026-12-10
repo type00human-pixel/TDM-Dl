@@ -39,6 +39,7 @@ if sys.platform == "darwin":
         bundle_identifier="com.tdm.downloader",
         info_plist={
             "CFBundleDisplayName": "TDM Downloader",
+            "LSMinimumSystemVersion": "13.0",
             "CFBundleName": "TDM Downloader",
             "CFBundleShortVersionString": version,
             "CFBundleVersion": version,
