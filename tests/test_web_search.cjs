@@ -65,6 +65,8 @@ assert(
     .runInContext('artistLink({artist:"Don Toliver",artist_id:"77"})', context)
     .includes("#detail/artist/77"),
 );
+vm.runInContext(source.slice(source.indexOf("function qualityBadge("), source.indexOf("function trackTable(")), context);
+context.tr = (value) => value;
 context.art = () => "";
 context.icon = () => "";
 context.key = (m) => `${m.kind}:${m.id}`;
