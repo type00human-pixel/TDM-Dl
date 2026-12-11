@@ -1,0 +1,136 @@
+name: Recover desktop release (Apple Silicon)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Failed run with successful Windows and Intel artifacts
+        required: true
+        default: '48759200059'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: recover-desktop-release
+  cancel-in-progress: false
+
+jobs:
+  arm:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify recovered artifacts match application source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        shell: bash
+        run: |
+          SOURCE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
+          git fetch origin "$SOURCE_SHA" --depth=1
+          CHANGED=$(git diff --name-only "$SOURCE_SHA" "$GITHUB_SHA" -- . ':!.github/workflows/**')
+          if [ -n "$CHANGED" ]; then
+            echo "Application source differs from recovered artifacts; run a full build instead."
+            echo "$CHANGED"
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: arm64
+      - name: Install build tools and app
+        run: python -m pip install ".[gui]" "pyinstaller>=6,<7" "poetry>=2,<3" "PySide6==6.10.0"
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            diffutils
+            curl
+            tar
+            xz
+            mingw-w64-x86_64-gcc
+      - name: Build bundled FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/build_ffmpeg.sh
+      - name: Build bundled FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash packaging/build_ffmpeg.sh
+      - name: Build native GUI and source archive
+        run: python packaging/build_gui.py --expected-arch arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-macOS-Apple-Silicon
+          path: |
+            dist/releases/TDM-Downloader-GUI-*.zip
+            dist/releases/TDM-Downloader-GUI-*.sha256
+            dist/tdm_dl-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: arm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Recover successful Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-Windows-x64
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: release-assets
+      - name: Recover successful Intel build
+        uses: actions/download-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-macOS-Intel
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: release-assets
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          export VERSION
+          python - <<'PYTHON'
+          import hashlib
+          import os
+          from pathlib import Path
+          root = Path("release-assets")
+          version = os.environ["VERSION"]
+          for label in ("Windows-x86_64", "macOS-x86_64", "macOS-arm64"):
+              matches = list(root.rglob(f"TDM-Downloader-GUI-{version}-{label}.zip"))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one build for {label}, got {len(matches)}")
+              target = root / f"TDM-Downloader-GUI-{label}.zip"
+              target.write_bytes(matches[0].read_bytes())
+              target.with_suffix(".zip.sha256").write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n")
+          PYTHON
+          cat > release-notes.md <<'NOTES'
+          Updated desktop release for Windows x64, macOS Intel and Apple Silicon.
+
+          - Resolved Python type diagnostics throughout the application without disabling checks.
+          - Improved handling of missing album metadata and artist details.
+          - Fixed Dolby Atmos mode detection and saved session expiry restoration.
+          - Hardened segment merging while preserving the short-track final-URL workaround.
+          - Added regression coverage for settings compatibility and download integrity.
+          - Validated locally with 171 tests and desktop startup checks.
+
+          Python and FFmpeg are bundled. Extract the complete ZIP before opening.
+          NOTES
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "TDM Downloader $VERSION" --notes-file release-notes.md --draft
+          find release-assets -type f \( -name '*.zip' -o -name '*.sha256' -o -name '*.tar.gz' \) -exec gh release upload "v$VERSION" {} +
+          gh release edit "v$VERSION" --draft=false --latest
