@@ -647,3 +647,22 @@ def test_detail_loads_all_track_pages_and_duration(bridge: MusicBridge, kind: st
     assert result["media"]["duration"] == count * 240
     assert not result["limited"]
     assert media.tracks.call_count == count // 100 + 1
+
+
+def test_artist_picture_recovers_only_matching_id() -> None:
+    """Missing detail artwork uses the same artist, never a similarly named result."""
+    from tdm_dl.desktop.bridge import artist_picture
+
+    session = MagicMock()
+    wrong = SimpleNamespace(id=1, picture="wrong", image=MagicMock(return_value="https://wrong.example/a.jpg"))
+    correct = SimpleNamespace(
+        id=2, picture="correct", image=MagicMock(return_value="https://resources.tidal.com/a.jpg")
+    )
+    session.search.return_value = {"artists": [wrong, correct]}
+    artist_picture.cache_clear()
+    assert artist_picture(session, "2", "Artist") == "https://resources.tidal.com/a.jpg"
+    assert artist_picture(session, "2", "Artist") == "https://resources.tidal.com/a.jpg"
+    session.search.assert_called_once()
+    wrong.image.assert_not_called()
+    assert artist_picture(session, "3", "Absent") == ""
+    artist_picture.cache_clear()
