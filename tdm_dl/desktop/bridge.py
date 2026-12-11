@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import date
+from functools import lru_cache
 from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -17,7 +18,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from requests.adapters import HTTPAdapter, Retry
 from tidalapi.album import Album
-from tidalapi.artist import Artist
+from tidalapi.artist import DEFAULT_ARTIST_IMG, Artist
 from tidalapi.exceptions import TooManyRequests
 from tidalapi.media import Quality, Track, Video
 from tidalapi.mix import Mix, MixV2
@@ -48,6 +49,20 @@ MEDIA_TYPES: dict[str, type[Any]] = {
 }
 
 
+@lru_cache(maxsize=256)
+def artist_picture(session: Any, artist_id: str, name: str) -> str:
+    """Recover artwork by exact artist ID when detail responses omit the picture."""
+    try:
+        results: dict[str, Any] = session.search(name, models=[Artist], limit=20)
+        for candidate in results.get("artists", []):
+            picture: Any = getattr(candidate, "picture", None)
+            if str(candidate.id) == artist_id and picture and picture != DEFAULT_ARTIST_IMG:
+                return candidate.image(750)
+    except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError):
+        logger_gui.debug(f"Artist artwork lookup unavailable for {artist_id}.")
+    return ""
+
+
 def media_payload(media: Any) -> dict[str, Any]:
     """Serialize public music information without exposing credentials.
 
@@ -73,6 +88,8 @@ def media_payload(media: Any) -> dict[str, Any]:
         ) or ""
     except (AttributeError, ValueError, TypeError, IndexError):
         logger_gui.debug(f"Artwork unavailable for {kind} {getattr(media, 'id', '')}.")
+    if kind == "artist" and getattr(media, "picture", None) in (None, "", DEFAULT_ARTIST_IMG):
+        cover = artist_picture(media.session, str(media.id), str(getattr(media, "name", ""))) or cover
     quality: list[str] = getattr(media, "media_metadata_tags", None) or []
     audio_quality: Any = getattr(media, "audio_quality", "")
     quality_label: str = (
