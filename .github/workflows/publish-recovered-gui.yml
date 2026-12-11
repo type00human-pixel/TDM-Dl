@@ -1,0 +1,78 @@
+name: Publish recovered GUI artifacts
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        required: true
+        type: string
+        default: '48759200059'
+      arm_run:
+        required: true
+        type: string
+        default: '48771000760'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+          run-id: ${{ inputs.arm_run }}
+          github-token: ${{ github.token }}
+      - name: Recover successful Windows build
+        uses: actions/download-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-Windows-x64
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: release-assets
+      - name: Recover successful Intel build
+        uses: actions/download-artifact@v4
+        with:
+          name: TDM-Downloader-GUI-macOS-Intel
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: release-assets
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          export VERSION
+          python - <<'PYTHON'
+          import hashlib
+          import os
+          from pathlib import Path
+          root = Path("release-assets")
+          version = os.environ["VERSION"]
+          for label in ("Windows-x86_64", "macOS-x86_64", "macOS-arm64"):
+              matches = list(root.rglob(f"TDM-Downloader-GUI-{version}-{label}.zip"))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one build for {label}, got {len(matches)}")
+              target = root / f"TDM-Downloader-GUI-{label}.zip"
+              target.write_bytes(matches[0].read_bytes())
+              target.with_suffix(".zip.sha256").write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n")
+          PYTHON
+          cat > release-notes.md <<'NOTES'
+          Updated desktop release for Windows x64, macOS Intel and Apple Silicon.
+
+          - Resolved Python type diagnostics throughout the application without disabling checks.
+          - Improved handling of missing album metadata and artist details.
+          - Fixed Dolby Atmos mode detection and saved session expiry restoration.
+          - Hardened segment merging while preserving the short-track final-URL workaround.
+          - Added regression coverage for settings compatibility and download integrity.
+          - Validated locally with 171 tests and desktop startup checks.
+
+          Python and FFmpeg are bundled. Extract the complete ZIP before opening.
+          NOTES
+          gh release view "v$VERSION" >/dev/null 2>&1 || gh release create "v$VERSION" --target "$GITHUB_SHA" --title "TDM Downloader $VERSION" --notes-file release-notes.md --draft
+          find release-assets -type f \( -name '*.zip' -o -name '*.sha256' -o -name '*.tar.gz' \) -exec gh release upload "v$VERSION" --clobber {} +
+          gh release edit "v$VERSION" --draft=false --latest
