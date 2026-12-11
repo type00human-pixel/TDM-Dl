@@ -1400,3 +1400,20 @@ html[lang="th"] .sidebar-label {
   color: #a5a5a5;
   font-variant-numeric: tabular-nums;
 }
+
+/* One consistent album / quality line across track tables. */
+.album-quality {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.album-quality .album-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: clamp(100px, 20vw, 360px);
+}
+.album-quality .audio-quality { flex: 0 0 auto; }
+.audio-quality { padding: 2px 7px; letter-spacing: 0.1px; }
