@@ -19,13 +19,13 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 
 ## Download
 
-**Latest: 0.34.3** — complete playlists, total duration, sortable release times, and a fix for missing artist biographies.
+**Latest: 0.34.4** — balanced track columns, improved artist artwork, version checking, and a unified macOS header with window dragging and zoom protection.
 
 | Your computer | Download |
 | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/download/v0.34.3/TDM-Downloader-GUI-0.34.3-Windows-x86_64.zip) |
-| Mac with an Intel processor | [macOS Intel ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/download/v0.34.3/TDM-Downloader-GUI-0.34.3-macOS-x86_64.zip) |
-| Mac with an Apple M-series chip | [Apple Silicon ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/download/v0.34.3/TDM-Downloader-GUI-0.34.3-macOS-arm64.zip) |
+| Windows x64 | [Windows ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/latest/download/TDM-Downloader-GUI-Windows-x86_64.zip) |
+| Mac with an Intel processor | [macOS Intel ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/latest/download/TDM-Downloader-GUI-macOS-x86_64.zip) |
+| Mac with an Apple M-series chip | [Apple Silicon ZIP](https://github.com/type00human-pixel/TDM-Dl/releases/latest/download/TDM-Downloader-GUI-macOS-arm64.zip) |
 
 **Python and FFmpeg are included** in the desktop downloads. No separate installation is needed.
 
