@@ -28,6 +28,7 @@ from tidalapi.session import Session
 from tdm_dl.constants import REQUESTS_TIMEOUT_SEC, AudioFormat, CoverDimensions, QualityVideo
 from tdm_dl.desktop.account import DesktopAccount
 from tdm_dl.desktop.links import tidal_reference
+from tdm_dl.desktop.updates import check_update
 from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.logger import logger_gui
 from tdm_dl.model.cfg import HelpSettings
@@ -217,7 +218,9 @@ class MusicBridge(QtCore.QObject):
         try:
             payload: dict[str, Any] = json.loads(raw_payload)
             require_valid(isinstance(payload, dict), "Expected an object")
-            if action in ("search", "library", "home", "guest_home", "explore", "detail", "enqueue"):
+            if action == "check_update":
+                self._controller.thread_it(self._update_request, request_id)
+            elif action in ("search", "library", "home", "guest_home", "explore", "detail", "enqueue"):
                 require_valid(
                     action in ("guest_home", "explore") or self.account.logged_in,
                     "Sign in to TIDAL to browse and download music.",
@@ -229,6 +232,14 @@ class MusicBridge(QtCore.QObject):
         except (ValueError, TypeError, KeyError, OSError) as error:
             logger_gui.exception(f"Desktop interface request failed: {action}")
             self._reply(request_id, error=str(error))
+
+    def _update_request(self, request_id: str) -> None:
+        """Check public releases on a worker thread and report the result."""
+        try:
+            self._reply(request_id, check_update())
+        except (requests.RequestException, ValueError, TypeError, KeyError) as error:
+            logger_gui.warning(f"Update check failed: {error}")
+            self._reply(request_id, error="Unable to check for updates. Please try again later.")
 
     def _network_request(self, request_id: str, action: str, payload: dict[str, Any]) -> None:
         """Run TIDAL operations off the GUI thread.

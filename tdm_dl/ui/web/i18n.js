@@ -2,6 +2,16 @@
 // App-owned interface strings only. Provider names, releases and editorial text are protected.
 window.TDM_I18N = (() => {
   const thai = {
+    "App updates": "อัปเดตโปรแกรม",
+    "Installed version": "เวอร์ชันที่ติดตั้ง",
+    "Latest version": "เวอร์ชันล่าสุด",
+    "Check for updates": "ตรวจสอบอัปเดต",
+    "Download update": "ดาวน์โหลดอัปเดต",
+    "A new version is available": "มีเวอร์ชันใหม่พร้อมดาวน์โหลด",
+    "You're up to date": "คุณใช้เวอร์ชันล่าสุดแล้ว",
+    "Check for a newer version of TDM Downloader.": "ตรวจสอบเวอร์ชันใหม่ของ TDM Downloader",
+    "Download the update, close the app, then replace the installed application. Your settings are kept.": "ดาวน์โหลดอัปเดต ปิดโปรแกรม แล้วแทนที่แอปเดิม การตั้งค่าของคุณจะยังอยู่",
+
     "All qualities": "ทุกคุณภาพ",
     Unknown: "ไม่ระบุ",
     "Source quality": "คุณภาพต้นฉบับ",

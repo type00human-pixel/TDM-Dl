@@ -534,8 +534,27 @@ const settingGroups = [
     ],
   ],
 ];
+async function checkAppUpdate(silent = false) {
+  if (state.checkingUpdate || state.preview) return;
+  state.checkingUpdate = true;
+  try {
+    state.appUpdate = await call("check_update");
+    state.updateError = "";
+    if (state.appUpdate.available) toast(tr("A new version is available") + ": " + state.appUpdate.latest);
+  } catch (error) {
+    state.updateError = error.message;
+    if (!silent) toast(error.message);
+  } finally {
+    state.checkingUpdate = false;
+    if (route() === "settings") render();
+  }
+}
+function updatePanel() {
+  const info = state.appUpdate;
+  return `<section class="settings-section"><h2>${tr("App updates")}</h2><p>${info ? esc(tr("Installed version")) + ": " + esc(info.current) + " · " + esc(tr("Latest version")) + ": " + esc(info.latest) : esc(tr("Check for a newer version of TDM Downloader."))}</p><p role="status">${esc(state.updateError || (info ? tr(info.available ? "A new version is available" : "You're up to date") : ""))}</p><div class="toolbar"><button class="button" data-action="check-update" ${state.checkingUpdate ? "disabled" : ""}>${tr("Check for updates")}</button>${info?.available ? `<a class="button primary" href="${esc(info.url)}">${tr("Download update")}</a>` : ""}</div><p>${tr("Download the update, close the app, then replace the installed application. Your settings are kept.")}</p></section>`;
+}
 function settingsPage() {
-  return `<div class="settings"><p class="eyebrow">MAKE IT YOURS</p><h1>Preferences</h1><p>All download options from the original Preferences, organized in one place.</p><div class="account-summary"><div><b ${state.account.logged_in ? "data-tidal" : ""}>${state.account.logged_in ? esc(state.account.name) : "TIDAL account"}</b><p>${state.account.logged_in ? "Signed in" : state.account.busy ? "Connecting…" : "Not signed in"}</p></div><a class="button" href="#account">Manage account</a></div><form id="settings-form">${settingGroups.map(([title, sub, rows]) => `<section class="settings-section"><h2>${title}</h2><p style="font-size:12px">${sub}</p>${rows.map(([name, label, type, options, hint]) => `<div class="setting-row"><div><label for="s-${name}">${label}</label>${hint || state.settingsHelp[name] ? `<p id="help-${name}">${esc(hint || state.settingsHelp[name])}</p>` : ""}</div>${type === "select" ? `<select name="${name}" id="s-${name}" aria-describedby="help-${name}">${options.map(([v, l]) => `<option value="${v}" ${state.settings[name] === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : type === "check" ? `<input type="checkbox" name="${name}" id="s-${name}" aria-describedby="help-${name}" ${state.settings[name] ? "checked" : ""}>` : `<div class="field-action"><input type="${type === "number" ? "number" : "text"}" name="${name}" id="s-${name}" aria-describedby="help-${name}" value="${esc(state.settings[name])}" ${type === "number" ? (name === "album_track_num_pad_min" ? 'min="0" max="99"' : 'min="1" max="20"') : ""}>${["folder", "ffmpeg"].includes(type) ? `<button type="button" data-choose="${type}" aria-label="Choose ${label}">${icon("folder")}</button>` : ""}</div>`}</div>`).join("")}</section>`).join("")}<div class="settings-save"><span class="muted">Includes all options from the original Preferences.</span><button class="button primary" type="submit">Save changes</button></div></form><section class="settings-section"><h2>Support TDM Downloader</h2><p>Free and open source. Contributions are optional and help with maintenance and development.</p><a class="button" href="https://ko-fi.com/tdm_downloader">Support on Ko-fi ${icon("arrow")}</a></section></div>`;
+  return `<div class="settings"><p class="eyebrow">MAKE IT YOURS</p><h1>Preferences</h1><p>All download options from the original Preferences, organized in one place.</p><div class="account-summary"><div><b ${state.account.logged_in ? "data-tidal" : ""}>${state.account.logged_in ? esc(state.account.name) : "TIDAL account"}</b><p>${state.account.logged_in ? "Signed in" : state.account.busy ? "Connecting…" : "Not signed in"}</p></div><a class="button" href="#account">Manage account</a></div>${updatePanel()}<form id="settings-form">${settingGroups.map(([title, sub, rows]) => `<section class="settings-section"><h2>${title}</h2><p style="font-size:12px">${sub}</p>${rows.map(([name, label, type, options, hint]) => `<div class="setting-row"><div><label for="s-${name}">${label}</label>${hint || state.settingsHelp[name] ? `<p id="help-${name}">${esc(hint || state.settingsHelp[name])}</p>` : ""}</div>${type === "select" ? `<select name="${name}" id="s-${name}" aria-describedby="help-${name}">${options.map(([v, l]) => `<option value="${v}" ${state.settings[name] === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : type === "check" ? `<input type="checkbox" name="${name}" id="s-${name}" aria-describedby="help-${name}" ${state.settings[name] ? "checked" : ""}>` : `<div class="field-action"><input type="${type === "number" ? "number" : "text"}" name="${name}" id="s-${name}" aria-describedby="help-${name}" value="${esc(state.settings[name])}" ${type === "number" ? (name === "album_track_num_pad_min" ? 'min="0" max="99"' : 'min="1" max="20"') : ""}>${["folder", "ffmpeg"].includes(type) ? `<button type="button" data-choose="${type}" aria-label="Choose ${label}">${icon("folder")}</button>` : ""}</div>`}</div>`).join("")}</section>`).join("")}<div class="settings-save"><span class="muted">Includes all options from the original Preferences.</span><button class="button primary" type="submit">Save changes</button></div></form><section class="settings-section"><h2>Support TDM Downloader</h2><p>Free and open source. Contributions are optional and help with maintenance and development.</p><a class="button" href="https://ko-fi.com/tdm_downloader">Support on Ko-fi ${icon("arrow")}</a></section></div>`;
 }
 function allMedia() {
   return [
@@ -847,6 +866,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const a = button.dataset.action;
+  if (a === "check-update") { await checkAppUpdate(); return; }
   if (a === "scroll-left" || a === "scroll-right") {
     const row = button.closest("section").querySelector(".cards");
     row.scrollBy({
@@ -1050,6 +1070,7 @@ if (window.qt && window.QWebChannel) {
       toast(error.message);
     }
     await pollAccount();
+    checkAppUpdate(true);
     if (state.loading) await loadRoute();
     pollQueue();
     setInterval(() => {
