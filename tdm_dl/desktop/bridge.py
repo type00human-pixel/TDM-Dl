@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Callable
 from datetime import date
 from functools import lru_cache
@@ -30,6 +31,7 @@ from tdm_dl.constants import REQUESTS_TIMEOUT_SEC, AudioFormat, CoverDimensions,
 from tdm_dl.desktop.account import DesktopAccount
 from tdm_dl.desktop.links import tidal_reference
 from tdm_dl.desktop.updates import check_update
+from tdm_dl.desktop.window_style import blend_titlebar
 from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.logger import logger_gui
 from tdm_dl.model.cfg import HelpSettings
@@ -906,6 +908,17 @@ def install_web_ui(controller: MainWindow) -> None:
     Args:
         controller (MainWindow): Authenticated application window.
     """
+    if sys.platform == "darwin":
+        # Qt keeps native traffic-light controls and accounts for their safe area.
+        controller.setWindowFlag(QtCore.Qt.WindowType.ExpandedClientAreaHint, True)
+        controller.setWindowFlag(QtCore.Qt.WindowType.NoTitleBarBackgroundHint, True)
+        controller.setAttribute(QtCore.Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, True)
+        palette: QtGui.QPalette = controller.palette()
+        palette.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor("#050505"))
+        palette.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor("#f4f4f4"))
+        controller.setPalette(palette)
+        controller.setAutoFillBackground(True)
+        controller.setStyleSheet("QMainWindow { background-color: #050505; }")
     old_widget: QtWidgets.QWidget | None = controller.takeCentralWidget()
     if old_widget:
         old_widget.setParent(controller)
@@ -926,5 +939,6 @@ def install_web_ui(controller: MainWindow) -> None:
     controller.setCentralWidget(view)
     controller.setMinimumSize(1000, 700)
     controller.setWindowTitle("TDM Downloader")
+    QtCore.QTimer.singleShot(200, lambda: blend_titlebar(controller))
     controller.statusBar().hide()
     view.load(QtCore.QUrl.fromLocalFile(str(Path(__file__).parent.parent / "ui" / "web" / "index.html")))
