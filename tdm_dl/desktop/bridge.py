@@ -912,7 +912,7 @@ def install_web_ui(controller: MainWindow) -> None:
         # Qt keeps native traffic-light controls and accounts for their safe area.
         controller.setWindowFlag(QtCore.Qt.WindowType.ExpandedClientAreaHint, True)
         controller.setWindowFlag(QtCore.Qt.WindowType.NoTitleBarBackgroundHint, True)
-        controller.setAttribute(QtCore.Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, True)
+        controller.setAttribute(QtCore.Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
         palette: QtGui.QPalette = controller.palette()
         palette.setColor(QtGui.QPalette.ColorRole.Window, QtGui.QColor("#050505"))
         palette.setColor(QtGui.QPalette.ColorRole.WindowText, QtGui.QColor("#f4f4f4"))
@@ -924,6 +924,8 @@ def install_web_ui(controller: MainWindow) -> None:
         old_widget.setParent(controller)
         old_widget.hide()
     view: QWebEngineView = QWebEngineView(controller)
+    if sys.platform == "darwin":
+        view.setAttribute(QtCore.Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
     page: LocalPage = LocalPage(view)
     view.setPage(page)
     page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
