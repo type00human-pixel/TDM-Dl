@@ -1,4 +1,4 @@
-name: Build desktop GUI (manual)
+name: Build and publish desktop GUI
 
 on:
   workflow_dispatch:
@@ -61,5 +61,52 @@ jobs:
           path: |
             dist/releases/TDM-Downloader-GUI-*.zip
             dist/releases/TDM-Downloader-GUI-*.sha256
+            dist/tdm_dl-*.tar.gz
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: gui
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          export VERSION
+          python - <<'PYTHON'
+          import hashlib
+          import os
+          from pathlib import Path
+          root = Path("release-assets")
+          version = os.environ["VERSION"]
+          for label in ("Windows-x86_64", "macOS-x86_64", "macOS-arm64"):
+              matches = list(root.rglob(f"TDM-Downloader-GUI-{version}-{label}.zip"))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one build for {label}, got {len(matches)}")
+              target = root / f"TDM-Downloader-GUI-{label}.zip"
+              target.write_bytes(matches[0].read_bytes())
+              target.with_suffix(".zip.sha256").write_text(hashlib.sha256(target.read_bytes()).hexdigest() + "  " + target.name + "\n")
+          PYTHON
+          cat > release-notes.md <<'NOTES'
+          Updated desktop release for Windows x64, macOS Intel and Apple Silicon.
+
+          - Balanced track table columns and separate source-quality labels.
+          - Unified dark macOS header with window dragging restored.
+          - Locked accidental page zoom while preserving window resizing.
+          - Improved missing artist artwork handling.
+          - Added version checking and an update download link.
+
+          Python and FFmpeg are bundled. Extract the complete ZIP before opening.
+          NOTES
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "TDM Downloader $VERSION" --notes-file release-notes.md --draft
+          find release-assets -type f \( -name '*.zip' -o -name '*.sha256' -o -name '*.tar.gz' \) -exec gh release upload "v$VERSION" {} +
+          gh release edit "v$VERSION" --draft=false --latest
