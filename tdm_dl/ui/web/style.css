@@ -1089,15 +1089,6 @@ header .round,
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.artist-tracks th:first-child,
-.artist-tracks td:first-child {
-  width: 52%;
-  text-align: left;
-}
-.artist-tracks th:nth-child(2),
-.artist-tracks td:nth-child(2) {
-  width: 30%;
-}
 .genre-grid {
   margin-top: 20px;
   margin-bottom: 48px;
@@ -1405,6 +1396,23 @@ html[lang="th"] .sidebar-label {
 .album-meta { display: flex; align-items: center; gap: 12px; color: #aaa; margin-top: 14px; }
 .tracks .quality-column { width: 110px; white-space: nowrap; text-align: left; }
 .tracks .album-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.artist-tracks th:first-child, .artist-tracks td:first-child { width: 44%; }
-.artist-tracks th:nth-child(2), .artist-tracks td:nth-child(2) { width: 30%; }
 .audio-quality { padding: 2px 7px; letter-spacing: 0.1px; }
+
+/* Reserve compact utility columns and share the remaining space between titles and albums. */
+.artist-tracks { table-layout: fixed; }
+.artist-tracks .artist-title-col { width: 42%; }
+.artist-tracks .artist-quality-col { width: 112px; }
+.artist-tracks .artist-time-col { width: 76px; }
+.artist-tracks .artist-action-col { width: 56px; }
+.artist-tracks th { padding: 0 10px; }
+.artist-tracks th:first-child,
+.artist-tracks td:first-child,
+.artist-tracks th:nth-child(2),
+.artist-tracks td:nth-child(2) { width: auto; }
+.artist-tracks .album-cell { max-width: none; }
+.artist-tracks .quality-column { width: auto; }
+.artist-tracks th:nth-child(4),
+.artist-tracks td:nth-child(4) { text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.artist-tracks .track-title > div { min-width: 0; }
+.artist-tracks .track-title b,
+.artist-tracks .track-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
