@@ -3,11 +3,10 @@ import os
 import os.path
 import shutil
 import webbrowser
-from enum import StrEnum
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from tidalapi import Quality as QualityAudio
+from tidalapi.media import Quality as QualityAudio
 
 from tdm_dl import __version__
 from tdm_dl.config import Settings
@@ -27,7 +26,11 @@ class DialogVersion(QtWidgets.QDialog):
     ui: Ui_DialogVersion
 
     def __init__(
-        self, parent=None, update_check: bool = False, update_available: bool = False, update_info: ReleaseLatest = None
+        self,
+        parent=None,
+        update_check: bool = False,
+        update_available: bool = False,
+        update_info: ReleaseLatest | None = None,
     ):
         super().__init__(parent)
 
@@ -43,7 +46,7 @@ class DialogVersion(QtWidgets.QDialog):
             self.update_info_hide()
             self.error_hide()
         else:
-            self.update_info(update_available, update_info)
+            self.update_info(update_available, update_info) if update_info is not None else self.update_info_hide()
 
         # Show
         self.exec()
@@ -121,10 +124,12 @@ class DialogPreferences(QtWidgets.QDialog):
     ui: Ui_DialogSettings
     settings: Settings
     data: ModelSettings
-    s_settings_save: object  # Accept any signal-like object (loosened for runtime SignalInstance)
+    s_settings_save: QtCore.SignalInstance
     help_settings: HelpSettings
     parameters_checkboxes: list[str]
-    parameters_combo: list[tuple[str, StrEnum]]
+    parameters_combo: list[
+        tuple[str, type[QualityAudio] | type[AudioFormat] | type[QualityVideo] | type[CoverDimensions]]
+    ]
     parameters_line_edit: list[str]
     parameters_spin_box: list[str]
     prefix_checkbox: str = "cb_"
@@ -136,7 +141,7 @@ class DialogPreferences(QtWidgets.QDialog):
     _icon: QtGui.QIcon | None = None
     _populated: bool = False
 
-    def __init__(self, settings: Settings, settings_save: object, parent=None):
+    def __init__(self, settings: Settings, settings_save: QtCore.SignalInstance, parent=None):
         super().__init__(parent)
 
         self.settings = settings
@@ -257,8 +262,8 @@ class DialogPreferences(QtWidgets.QDialog):
 
         # There is a bug in the PyQt implementation, which hides files in Directory mode.
         # Thus, we need to use the PyQt dialog instead of the native dialog.
-        if os.name == "nt" and file_mode == QtWidgets.QFileDialog.Directory:
-            dialog.setOption(QtWidgets.QFileDialog.DontUseNativeDialog, True)
+        if os.name == "nt" and file_mode == QtWidgets.QFileDialog.FileMode.Directory:
+            dialog.setOption(QtWidgets.QFileDialog.Option.DontUseNativeDialog, True)
 
         dialog.setDirectory(dir_current)
 
@@ -310,7 +315,7 @@ class DialogPreferences(QtWidgets.QDialog):
                 label_text: str = (
                     ("Apple Lossless (ALAC .m4a)" if v == AudioFormat.ALAC else "Original (no conversion)")
                     if pn == "audio_format"
-                    else v.name
+                    else getattr(v, "name", str(v))
                 )
                 combo.addItem(label_text, v)
                 if v == setting_current:

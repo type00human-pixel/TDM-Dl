@@ -2,10 +2,11 @@ import re
 from typing import cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
-from tidalapi import Album, Mix, Playlist, Track, UserPlaylist, Video
+from tidalapi.album import Album
 from tidalapi.artist import Artist
-from tidalapi.media import Quality
-from tidalapi.playlist import Folder
+from tidalapi.media import Quality, Track, Video
+from tidalapi.mix import Mix
+from tidalapi.playlist import Folder, Playlist, UserPlaylist
 
 from tdm_dl.constants import QualityVideo
 
@@ -35,7 +36,10 @@ def get_results_media_item(
 
 
 def get_user_list_media_item(item: QtWidgets.QTreeWidgetItem) -> Mix | Playlist | UserPlaylist | Folder | str:
-    result: Mix | Playlist | UserPlaylist | Folder | str = get_table_data(item, 1)
+    result = item.data(1, QtCore.Qt.ItemDataRole.UserRole)
+    if not isinstance(result, (Mix, Playlist, UserPlaylist, Folder, str)):
+        message = "The selected row does not contain a user list"
+        raise TypeError(message)
 
     return result
 
@@ -102,13 +106,13 @@ class FilterHeader(QtWidgets.QHeaderView):
     filter_activated = QtCore.Signal()
 
     def __init__(self, parent):
-        super().__init__(QtCore.Qt.Horizontal, parent)
+        super().__init__(QtCore.Qt.Orientation.Horizontal, parent)
         self._editors = []
         self._padding = 4
         self.setCascadingSectionResizes(True)
-        self.setSectionResizeMode(QtWidgets.QHeaderView.Interactive)
+        self.setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Interactive)
         self.setStretchLastSection(True)
-        self.setDefaultAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        self.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
         self.setSortIndicatorShown(False)
         self.setSectionsMovable(True)
         self.sectionResized.connect(self.adjust_positions)
@@ -120,7 +124,7 @@ class FilterHeader(QtWidgets.QHeaderView):
             editor.deleteLater()
 
         for _ in range(count):
-            editor = QtWidgets.QLineEdit(self.parent())
+            editor = QtWidgets.QLineEdit(self.parentWidget())
             editor.setPlaceholderText("Filter")
             editor.setClearButtonEnabled(True)
             editor.returnPressed.connect(self.filter_activated.emit)
@@ -199,10 +203,12 @@ class HumanProxyModel(QtCore.QSortFilterProxyModel):
 
         self.invalidateFilter()
 
-    def filterAcceptsRow(self, source_row: int, source_parent: QtCore.QModelIndex) -> bool:
+    def filterAcceptsRow(
+        self, source_row: int, source_parent: QtCore.QModelIndex | QtCore.QPersistentModelIndex
+    ) -> bool:
         model = self.sourceModel()
         source_index = model.index(source_row, 0, source_parent)
-        result: [bool] = []
+        result: list[bool] = []
 
         # Show top level children
         for child_row in range(model.rowCount(source_index)):

@@ -70,7 +70,7 @@ class QtWaitingSpinner(QWidget):
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
         # Can't found in Qt6
-        # painter.setRenderHint(QPainter.Antialiasing, True)
+        # painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         if self._currentCounter >= self._numberOfLines:
             self._currentCounter = 0
@@ -96,8 +96,9 @@ class QtWaitingSpinner(QWidget):
         self._isSpinning = True
         self.show()
 
-        if self.parentWidget and self._disableParentWhenSpinning:
-            self.parentWidget().setEnabled(False)
+        parent = self.parentWidget()
+        if parent is not None and self._disableParentWhenSpinning:
+            parent.setEnabled(False)
 
         if not self._timer.isActive():
             self._timer.start()
@@ -107,8 +108,9 @@ class QtWaitingSpinner(QWidget):
         self._isSpinning = False
         self.hide()
 
-        if self.parentWidget() and self._disableParentWhenSpinning:
-            self.parentWidget().setEnabled(True)
+        parent = self.parentWidget()
+        if parent is not None and self._disableParentWhenSpinning:
+            parent.setEnabled(True)
 
         if self._timer.isActive():
             self._timer.stop()
@@ -164,7 +166,7 @@ class QtWaitingSpinner(QWidget):
     def setRoundness(self, roundness):
         self._roundness = max(0.0, min(100.0, roundness))
 
-    def setColor(self, color=Qt.GlobalColor.black):
+    def setColor(self, color: QColor | Qt.GlobalColor = Qt.GlobalColor.black):
         self._color = QColor(color)
 
     def setRevolutionsPerSecond(self, revolutionsPerSecond):
@@ -191,10 +193,11 @@ class QtWaitingSpinner(QWidget):
         self._timer.setInterval(int(1000 / (self._numberOfLines * self._revolutionsPerSecond)))
 
     def updatePosition(self):
-        if self.parentWidget() and self._centerOnParent:
+        parent = self.parentWidget()
+        if parent is not None and self._centerOnParent:
             self.move(
-                int(self.parentWidget().width() / 2 - self.width() / 2),
-                int(self.parentWidget().height() / 2 - self.height() / 2),
+                int(parent.width() / 2 - self.width() / 2),
+                int(parent.height() / 2 - self.height() / 2),
             )
 
     def lineCountDistanceFromPrimary(self, current, primary, totalNrOfLines):

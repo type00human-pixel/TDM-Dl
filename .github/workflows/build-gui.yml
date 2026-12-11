@@ -99,11 +99,12 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Updated desktop release for Windows x64, macOS Intel and Apple Silicon.
 
-          - Balanced track table columns and separate source-quality labels.
-          - Unified dark macOS header with window dragging restored.
-          - Locked accidental page zoom while preserving window resizing.
-          - Improved missing artist artwork handling.
-          - Added version checking and an update download link.
+          - Resolved Python type diagnostics throughout the application without disabling checks.
+          - Improved handling of missing album metadata and artist details.
+          - Fixed Dolby Atmos mode detection and saved session expiry restoration.
+          - Hardened segment merging while preserving the short-track final-URL workaround.
+          - Added regression coverage for settings compatibility and download integrity.
+          - Validated locally with 171 tests and desktop startup checks.
 
           Python and FFmpeg are bundled. Extract the complete ZIP before opening.
           NOTES

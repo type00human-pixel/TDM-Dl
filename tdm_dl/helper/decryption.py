@@ -5,7 +5,7 @@ from Crypto.Cipher import AES
 from Crypto.Util import Counter
 
 
-def decrypt_security_token(security_token: str) -> (str, str):
+def decrypt_security_token(security_token: str) -> tuple[bytes, bytes]:
     """
     The `decrypt_security_token` function decrypts a security token into a key and nonce pair using AES
     encryption.
@@ -21,15 +21,15 @@ def decrypt_security_token(security_token: str) -> (str, str):
     """
 
     # Do not change this
-    master_key = "UIlTTEMmmLfGowo/UC60x2H45W6MdGgTRfo/umg4754="
+    master_key_b64 = "UIlTTEMmmLfGowo/UC60x2H45W6MdGgTRfo/umg4754="
 
     # Decode the base64 strings to ascii strings
-    master_key = base64.b64decode(master_key)
-    security_token = base64.b64decode(security_token)
+    master_key = base64.b64decode(master_key_b64)
+    decoded_token = base64.b64decode(security_token)
 
     # Get the IV from the first 16 bytes of the securityToken
-    iv = security_token[:16]
-    encrypted_st = security_token[16:]
+    iv = decoded_token[:16]
+    encrypted_st = decoded_token[16:]
 
     # Initialize decryptor
     decryptor = AES.new(master_key, AES.MODE_CBC, iv)
@@ -44,7 +44,9 @@ def decrypt_security_token(security_token: str) -> (str, str):
     return key, nonce
 
 
-def decrypt_file(path_file_encrypted: pathlib.Path, path_file_destination: pathlib.Path, key: str, nonce: str) -> None:
+def decrypt_file(
+    path_file_encrypted: pathlib.Path, path_file_destination: pathlib.Path, key: bytes, nonce: bytes
+) -> None:
     """
     Decrypts an encrypted MQA file given the file, key and nonce.
     TODO: Is it really only necessary for MQA of for all other formats, too?

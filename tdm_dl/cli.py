@@ -18,6 +18,8 @@ from rich.progress import (
     TextColumn,
 )
 from rich.table import Table
+from tidalapi.artist import Artist
+from tidalapi.media import Track, Video
 
 from tdm_dl import __version__
 from tdm_dl.config import HandlingApp, Settings, Tidal
@@ -88,6 +90,10 @@ def _handle_track_or_video(
     settings = ctx.obj[CTX_TIDAL].settings
     download_delay: bool = bool(settings.data.download_delay and idx < urls_pos_last)
 
+    if not isinstance(media, Track | Video):
+        message = "Expected a track or video"
+        raise TypeError(message)
+
     dl.item(
         media=media,
         file_template=file_template,
@@ -125,7 +131,10 @@ def _handle_album_playlist_mix_artist(
 
     if media_type == MediaType.ARTIST:
         media_type = MediaType.ALBUM
-        item_ids += all_artist_album_ids(media)
+        if not isinstance(media, Artist):
+            message = "Expected an artist"
+            raise TypeError(message)
+        item_ids.extend(str(album_id) for album_id in all_artist_album_ids(media))
     else:
         item_ids.append(item_id)
 

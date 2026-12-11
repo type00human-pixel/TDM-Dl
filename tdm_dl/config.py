@@ -3,12 +3,14 @@ import json
 import os
 import shutil
 from collections.abc import Callable
+from datetime import datetime
 from json import JSONDecodeError
 from pathlib import Path
 from threading import Event, Lock
 from typing import Any
 
-import tidalapi
+from tidalapi.media import Quality, VideoQuality
+from tidalapi.session import Config, Session
 
 from tdm_dl.constants import (
     ATMOS_CLIENT_ID,
@@ -22,13 +24,13 @@ from tdm_dl.model.cfg import Settings as ModelSettings
 from tdm_dl.model.cfg import Token as ModelToken
 
 
-class BaseConfig:
-    data: ModelSettings | ModelToken
+class BaseConfig[ConfigModel: (ModelSettings, ModelToken)]:
+    data: ConfigModel
     file_path: str
-    cls_model: ModelSettings | ModelToken
+    cls_model: type[ConfigModel]
     path_base: str = path_config_base()
 
-    def save(self, config_to_compare: str = None) -> None:
+    def save(self, config_to_compare: str | None = None) -> None:
         data_json = self.data.to_json()
 
         # If old and current config is equal, skip the write operation.
@@ -86,7 +88,7 @@ class BaseConfig:
         return result
 
 
-class Settings(BaseConfig, metaclass=SingletonMeta):
+class Settings(BaseConfig[ModelSettings], metaclass=SingletonMeta):
     def __init__(self):
         self.cls_model = ModelSettings
         self.file_path = path_file_settings()
@@ -94,16 +96,16 @@ class Settings(BaseConfig, metaclass=SingletonMeta):
         self.data.path_binary_ffmpeg = resolve_ffmpeg(self.data.path_binary_ffmpeg)
 
 
-class Tidal(BaseConfig, metaclass=SingletonMeta):
-    session: tidalapi.Session
+class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
+    session: Session
     token_from_storage: bool = False
     settings: Settings
     is_pkce: bool
 
-    def __init__(self, settings: Settings = None):
+    def __init__(self, settings: Settings | None = None):
         self.cls_model = ModelToken
-        tidal_config: tidalapi.Config = tidalapi.Config(item_limit=10000)
-        self.session = tidalapi.Session(tidal_config)
+        tidal_config: Config = Config(item_limit=10000)
+        self.session = Session(tidal_config)
         self.original_client_id = self.session.config.client_id
         self.original_client_secret = self.session.config.client_secret
         # Lock to ensure session-switching is thread-safe.
@@ -126,13 +128,13 @@ class Tidal(BaseConfig, metaclass=SingletonMeta):
             self.settings = settings
             self.settings_apply()
 
-    def settings_apply(self, settings: Settings = None) -> bool:
+    def settings_apply(self, settings: Settings | None = None) -> bool:
         if settings:
             self.settings = settings
 
         if not self.is_atmos_session:
-            self.session.audio_quality = tidalapi.Quality(self.settings.data.quality_audio)
-        self.session.video_quality = tidalapi.VideoQuality.high
+            self.session.audio_quality = Quality(self.settings.data.quality_audio)
+        self.session.video_quality = VideoQuality.high
 
         return True
 
@@ -140,13 +142,13 @@ class Tidal(BaseConfig, metaclass=SingletonMeta):
         result = False
         self.is_pkce = do_pkce
 
-        if self.token_from_storage:
+        if self.token_from_storage and self.data.token_type and self.data.access_token:
             try:
                 result = self.session.load_oauth_session(
                     self.data.token_type,
                     self.data.access_token,
                     self.data.refresh_token,
-                    self.data.expiry_time,
+                    datetime.fromtimestamp(self.data.expiry_time) if self.data.expiry_time else None,
                     is_pkce=do_pkce,
                 )
             except Exception:
@@ -174,7 +176,8 @@ class Tidal(BaseConfig, metaclass=SingletonMeta):
         self.set_option("token_type", self.session.token_type)
         self.set_option("access_token", self.session.access_token)
         self.set_option("refresh_token", self.session.refresh_token)
-        self.set_option("expiry_time", self.session.expiry_time)
+        expiry = self.session.expiry_time
+        self.set_option("expiry_time", expiry.timestamp() if expiry is not None else 0.0)
         self.save()
 
         # Set restrictive permissions on token file (Unix-based systems only)
@@ -229,7 +232,7 @@ class Tidal(BaseConfig, metaclass=SingletonMeta):
         self.session.config.client_secret = self.original_client_secret
 
         # Explicitly restore audio quality to user's configured setting
-        self.session.audio_quality = tidalapi.Quality(self.settings.data.quality_audio)
+        self.session.audio_quality = Quality(self.settings.data.quality_audio)
 
         # Re-login with original credentials
         if not self.login_token(do_pkce=self.is_pkce):

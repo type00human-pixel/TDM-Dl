@@ -16,7 +16,7 @@ class Ui_DialogVersion:
         if not DialogVersion.objectName():
             DialogVersion.setObjectName("DialogVersion")
         DialogVersion.resize(436, 235)
-        sizePolicy = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        sizePolicy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
         sizePolicy.setHeightForWidth(DialogVersion.sizePolicy().hasHeightForWidth())
@@ -26,7 +26,7 @@ class Ui_DialogVersion:
         self.verticalLayout.setObjectName("verticalLayout")
         self.l_name_app = QLabel(DialogVersion)
         self.l_name_app.setObjectName("l_name_app")
-        sizePolicy1 = QSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        sizePolicy1 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         sizePolicy1.setHorizontalStretch(0)
         sizePolicy1.setVerticalStretch(0)
         sizePolicy1.setHeightForWidth(self.l_name_app.sizePolicy().hasHeightForWidth())
@@ -34,8 +34,10 @@ class Ui_DialogVersion:
         font = QFont()
         font.setBold(True)
         self.l_name_app.setFont(font)
-        self.l_name_app.setAlignment(Qt.AlignCenter)
-        self.l_name_app.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_name_app.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.l_name_app.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.verticalLayout.addWidget(self.l_name_app)
 
@@ -45,14 +47,18 @@ class Ui_DialogVersion:
         self.lh_version.setObjectName("lh_version")
         self.l_h_version = QLabel(DialogVersion)
         self.l_h_version.setObjectName("l_h_version")
-        self.l_h_version.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_h_version.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lh_version.addWidget(self.l_h_version)
 
         self.l_version = QLabel(DialogVersion)
         self.l_version.setObjectName("l_version")
         self.l_version.setFont(font)
-        self.l_version.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_version.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lh_version.addWidget(self.l_version)
 
@@ -65,15 +71,19 @@ class Ui_DialogVersion:
         self.l_error = QLabel(DialogVersion)
         self.l_error.setObjectName("l_error")
         self.l_error.setFont(font)
-        self.l_error.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_error.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lv_update.addWidget(self.l_error)
 
         self.l_error_details = QLabel(DialogVersion)
         self.l_error_details.setObjectName("l_error_details")
         self.l_error_details.setFont(font)
-        self.l_error_details.setAlignment(Qt.AlignCenter)
-        self.l_error_details.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_error_details.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.l_error_details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lv_update.addWidget(self.l_error_details)
 
@@ -81,14 +91,18 @@ class Ui_DialogVersion:
         self.lh_update_version.setObjectName("lh_update_version")
         self.l_h_version_new = QLabel(DialogVersion)
         self.l_h_version_new.setObjectName("l_h_version_new")
-        self.l_h_version_new.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_h_version_new.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lh_update_version.addWidget(self.l_h_version_new)
 
         self.l_version_new = QLabel(DialogVersion)
         self.l_version_new.setObjectName("l_version_new")
         self.l_version_new.setFont(font)
-        self.l_version_new.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_version_new.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lh_update_version.addWidget(self.l_version_new)
 
@@ -97,13 +111,17 @@ class Ui_DialogVersion:
         self.l_changelog = QLabel(DialogVersion)
         self.l_changelog.setObjectName("l_changelog")
         self.l_changelog.setFont(font)
-        self.l_changelog.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_changelog.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lv_update.addWidget(self.l_changelog)
 
         self.l_changelog_details = QLabel(DialogVersion)
         self.l_changelog_details.setObjectName("l_changelog_details")
-        self.l_changelog_details.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_changelog_details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.lv_update.addWidget(self.l_changelog_details)
 
@@ -116,7 +134,7 @@ class Ui_DialogVersion:
 
         self.lv_download.addWidget(self.pb_download)
 
-        self.sh_download = QSpacerItem(40, 20, QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.sh_download = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
         self.lv_download.addItem(self.sh_download)
 
@@ -126,9 +144,13 @@ class Ui_DialogVersion:
 
         self.l_project_information = QLabel(DialogVersion)
         self.l_project_information.setObjectName("l_project_information")
-        self.l_project_information.setAlignment(Qt.AlignRight | Qt.AlignTrailing | Qt.AlignVCenter)
+        self.l_project_information.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTrailing | Qt.AlignmentFlag.AlignVCenter
+        )
         self.l_project_information.setOpenExternalLinks(True)
-        self.l_project_information.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.TextSelectableByMouse)
+        self.l_project_information.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.TextSelectableByMouse
+        )
 
         self.verticalLayout.addWidget(self.l_project_information)
 

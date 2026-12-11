@@ -8,13 +8,13 @@ Classes:
     Download: Main class for managing downloads, segment merging, file operations, and metadata.
 """
 
+import logging
 import os
 import pathlib
 import random
 import shutil
 import tempfile
 import time
-from collections.abc import Callable
 from concurrent import futures
 from threading import Event
 from uuid import uuid4
@@ -26,7 +26,8 @@ from pathvalidate import sanitize_filename
 from requests.adapters import HTTPAdapter, Retry
 from requests.exceptions import HTTPError
 from rich.progress import Progress, TaskID
-from tidalapi import Album, Mix, Playlist, Session, Track, UserPlaylist, Video
+from tidalapi.album import Album
+from tidalapi.artist import Artist
 from tidalapi.exceptions import TooManyRequests
 from tidalapi.media import (
     AudioExtensions,
@@ -35,8 +36,13 @@ from tidalapi.media import (
     Quality,
     Stream,
     StreamManifest,
+    Track,
+    Video,
     VideoExtensions,
 )
+from tidalapi.mix import Mix
+from tidalapi.playlist import Playlist, UserPlaylist
+from tidalapi.session import Session
 
 from tdm_dl.config import Settings, Tidal
 from tdm_dl.constants import (
@@ -73,6 +79,7 @@ from tdm_dl.helper.tidal import (
     name_builder_item,
     name_builder_title,
 )
+from tdm_dl.helper.wrapper import LoggerWrapped
 from tdm_dl.metadata import Metadata
 from tdm_dl.model.downloader import DownloadSegmentResult, TrackStreamInfo
 from tdm_dl.model.gui_data import ProgressBars
@@ -116,10 +123,10 @@ class Download:
     tidal: "Tidal"
     session: Session
     skip_existing: bool = False
-    fn_logger: Callable
-    progress_gui: ProgressBars
+    fn_logger: logging.Logger | LoggerWrapped
+    progress_gui: ProgressBars | None
     progress: Progress
-    progress_overall: Progress
+    progress_overall: Progress | None
     event_abort: Event
     event_run: Event
 
@@ -127,7 +134,7 @@ class Download:
         self,
         tidal_obj: Tidal,  # Required for Atmos session context manager
         path_base: str,
-        fn_logger: Callable,
+        fn_logger: logging.Logger | LoggerWrapped,
         skip_existing: bool = False,
         progress_gui: ProgressBars | None = None,
         progress: Progress | None = None,
@@ -157,11 +164,13 @@ class Download:
         self.skip_existing = skip_existing
         self.fn_logger = fn_logger
         self.progress_gui = progress_gui
-        self.progress = progress
+        self.progress = progress if progress is not None else Progress(disable=True)
         self.progress_overall = progress_overall
         self.path_base = path_base
-        self.event_abort = event_abort
-        self.event_run = event_run
+        self.event_abort = event_abort if event_abort is not None else Event()
+        self.event_run = event_run if event_run is not None else Event()
+        if event_run is None:
+            self.event_run.set()
 
         if not resolve_ffmpeg(self.settings.data.path_binary_ffmpeg) and (
             self.settings.data.video_convert_mp4 or self.settings.data.extract_flac
@@ -191,7 +200,7 @@ class Download:
         """
         # Get urls for media.
         if isinstance(media, Track):
-            return stream_manifest.get_urls()
+            return stream_manifest.get_urls() if stream_manifest is not None else []
         elif isinstance(media, Video):
             try:
                 video_url: str = media.get_url()
@@ -206,7 +215,7 @@ class Download:
                 self.fn_logger.exception(f"Could not resolve video {media.id}")
                 return []
             else:
-                return m3u8_playlist.files if m3u8_playlist else []
+                return [url for url in m3u8_playlist.files if url] if m3u8_playlist else []
 
         else:
             return []
@@ -233,7 +242,7 @@ class Download:
 
         # Compute total iterations for progress
         if urls_count > 1:
-            progress_total: int = urls_count
+            progress_total = urls_count
             block_size: int | None = None
         elif urls_count == 1:
             r = None
@@ -355,7 +364,10 @@ class Download:
 
             if not result_merge:
                 self.fn_logger.error(f"Something went wrong while writing to {media.name}. File is corrupt!")
-            elif isinstance(media, Track) and stream_manifest.is_encrypted:
+            elif isinstance(media, Track) and stream_manifest is not None and stream_manifest.is_encrypted:
+                if not stream_manifest.encryption_key:
+                    self.fn_logger.error("Encrypted track has no encryption key")
+                    return False, path_file
                 key, nonce = decrypt_security_token(stream_manifest.encryption_key)
                 tmp_path_file_decrypted = path_file.with_suffix(".decrypted")
 
@@ -421,12 +433,17 @@ class Download:
         Returns:
             bool: True if merge succeeded, False otherwise.
         """
+        if not dl_segment_results or not any(segment.result for segment in dl_segment_results):
+            return False
         result: bool = True
 
         # Copy the content of all segments into one file.
         try:
             with path_file.open("wb") as f_target:
-                for dl_segment_result in dl_segment_results:
+                for index, dl_segment_result in enumerate(dl_segment_results):
+                    # Preserve the existing short-track workaround for a failed optional final URL.
+                    if not dl_segment_result.result and index == len(dl_segment_results) - 1 and index > 0:
+                        continue
                     with dl_segment_result.path_segment.open("rb") as f_segment:
                         # Read and write chunks, which gives better HDD write performance
                         while segment := f_segment.read(CHUNK_SIZE):
@@ -435,9 +452,9 @@ class Download:
                     # Delete segment from HDD
                     dl_segment_result.path_segment.unlink()
 
-        except Exception:
-            if dl_segment_result is not dl_segment_results[-1]:
-                result = False
+        except OSError:
+            self.fn_logger.exception(f"Could not merge segments into {path_file.name}")
+            result = False
 
         return result
 
@@ -497,16 +514,14 @@ class Download:
                 self.progress.advance(p_task)
 
         # To send the progress to the GUI, we need to emit the percentage.
-        if not progress_to_stdout:
+        if not progress_to_stdout and self.progress_gui is not None:
             self.progress_gui.item.emit(self.progress.tasks[p_task].percentage)
 
         return DownloadSegmentResult(
             result=result, url=url, path_segment=path_segment, id_segment=id_segment, error=error
         )
 
-    def extension_guess(
-        self, quality_audio: Quality, metadata_tags: list[str], is_video: bool
-    ) -> AudioExtensions | VideoExtensions:
+    def extension_guess(self, quality_audio: Quality | str, metadata_tags: list[str], is_video: bool) -> str:
         """Guess the file extension for a media item based on quality and type.
 
         Args:
@@ -517,7 +532,7 @@ class Download:
         Returns:
             AudioExtensions | VideoExtensions: Guessed file extension.
         """
-        result: AudioExtensions | VideoExtensions
+        result: str
 
         if is_video:
             result = AudioExtensions.MP4 if self.settings.data.video_convert_mp4 else VideoExtensions.TS
@@ -630,11 +645,11 @@ class Download:
 
     def _validate_and_prepare_media(
         self,
-        media: Track | Video | Album | Playlist | UserPlaylist | Mix | None,
+        media: Track | Video | Album | Playlist | UserPlaylist | Mix | Artist | None,
         media_id: str | None,
         media_type: MediaType | None,
         video_download: bool = True,
-    ) -> Track | Video | Album | Playlist | UserPlaylist | Mix | None:
+    ) -> Track | Video | Album | Playlist | UserPlaylist | Mix | Artist | None:
         """Validate and prepare media instance for download.
 
         Args:
@@ -775,7 +790,7 @@ class Download:
 
     def _adjust_quality_settings(
         self, quality_audio: Quality | None, quality_video: QualityVideo | None
-    ) -> tuple[Quality | None, QualityVideo | None]:
+    ) -> tuple[Quality | str | None, QualityVideo | None]:
         """Adjust quality settings and return previous values.
 
         Args:
@@ -783,9 +798,9 @@ class Download:
             quality_video (QualityVideo | None): Video quality setting.
 
         Returns:
-            tuple[Quality | None, QualityVideo | None]: Previous quality settings.
+            tuple[Quality | str | None, QualityVideo | None]: Previous quality settings.
         """
-        quality_audio_old: Quality | None = None
+        quality_audio_old: Quality | str | None = None
         quality_video_old: QualityVideo | None = None
 
         if quality_audio:
@@ -944,7 +959,7 @@ class Download:
         want_atmos = (
             self.settings.data.download_dolby_atmos
             and hasattr(media, "audio_modes")
-            and AudioMode.dolby_atmos.value in media.audio_modes
+            and AudioMode.dolby_atmos in (media.audio_modes or [])
         )
 
         if want_atmos:
@@ -956,10 +971,10 @@ class Download:
                 self.fn_logger.error(f"Failed to restore normal session for track: {media.id}")
                 return TrackStreamInfo(None, "", False, None)
 
-        media_stream = self.session.track(media.id).get_stream() if want_atmos else media.get_stream()
+        media_stream = self.session.track(str(media.id)).get_stream() if want_atmos else media.get_stream()
 
         stream_manifest = media_stream.get_stream_manifest()
-        file_extension = stream_manifest.file_extension
+        file_extension = stream_manifest.file_extension or ""
         requires_flac_extraction = False
 
         if self.settings.data.extract_flac and (
@@ -1083,7 +1098,7 @@ class Download:
         path_media_dst: pathlib.Path,
         quality_audio: Quality | None,
         quality_video: QualityVideo | None,
-        quality_audio_old: Quality | None,
+        quality_audio_old: Quality | str | None,
         quality_video_old: QualityVideo | None,
         download_delay: bool,
         skip_file: bool,
@@ -1184,7 +1199,7 @@ class Download:
 
         return path_media_dst
 
-    def adjust_quality_audio(self, quality: Quality) -> Quality:
+    def adjust_quality_audio(self, quality: Quality | str) -> Quality | str:
         """Temporarily set audio quality and return the previous value.
 
         Args:
@@ -1194,7 +1209,7 @@ class Download:
             Quality: Previous audio quality.
         """
         # Save original quality settings
-        quality_old: Quality = self.session.audio_quality
+        quality_old: Quality | str = self.session.audio_quality
         self.session.audio_quality = quality
 
         return quality_old
@@ -1269,7 +1284,7 @@ class Download:
 
         return result
 
-    def lyrics_to_file(self, dir_destination: pathlib.Path, lyrics: str) -> str:
+    def lyrics_to_file(self, dir_destination: pathlib.Path, lyrics: str) -> pathlib.Path | None:
         """Write lyrics to a temporary file.
 
         Args:
@@ -1281,7 +1296,7 @@ class Download:
         """
         return self.write_to_tmp_file(dir_destination, mode="x", content=lyrics)
 
-    def cover_to_file(self, dir_destination: pathlib.Path, image: bytes) -> str:
+    def cover_to_file(self, dir_destination: pathlib.Path, image: bytes) -> pathlib.Path | None:
         """Write cover image to a temporary file.
 
         Args:
@@ -1293,7 +1308,7 @@ class Download:
         """
         return self.write_to_tmp_file(dir_destination, mode="xb", content=image)
 
-    def write_to_tmp_file(self, dir_destination: pathlib.Path, mode: str, content: str | bytes) -> str:
+    def write_to_tmp_file(self, dir_destination: pathlib.Path, mode: str, content: str | bytes) -> pathlib.Path | None:
         """Write content to a temporary file.
 
         Args:
@@ -1311,12 +1326,12 @@ class Download:
             with open(result, mode=mode, encoding=encoding) as f:
                 f.write(content)
         except OSError:
-            result = ""
+            return None
 
         return result
 
     @staticmethod
-    def cover_data(url: str | None = None, path_file: str | None = None) -> str | bytes:
+    def cover_data(url: str | None = None, path_file: str | None = None) -> bytes:
         """Retrieve cover image data from a URL or file.
 
         Args:
@@ -1326,7 +1341,7 @@ class Download:
         Returns:
             str | bytes: Image data or empty string on failure.
         """
-        result: str | bytes = ""
+        result: bytes = b""
 
         if url:
             response = None
@@ -1367,17 +1382,15 @@ class Download:
         result: bool = False
         path_lyrics: pathlib.Path | None = None
         path_cover: pathlib.Path | None = None
-        release_date: str = (
-            track.album.available_release_date.strftime("%Y-%m-%d")
-            if track.album.available_release_date
-            else track.album.release_date.strftime("%Y-%m-%d") if track.album.release_date else ""
-        )
+        album = track.album
+        released = (album.available_release_date or album.release_date) if album else None
+        release_date = released.strftime("%Y-%m-%d") if released else ""
         copy_right: str = track.copyright if hasattr(track, "copyright") and track.copyright else ""
         isrc: str = track.isrc if hasattr(track, "isrc") and track.isrc else ""
         lyrics: str = ""
         lyrics_synced: str = ""
         lyrics_unsynced: str = ""
-        cover_data: bytes = None
+        cover_data: bytes | None = None
 
         if self.settings.data.lyrics_embed or self.settings.data.lyrics_file:
             # Try to retrieve lyrics.
@@ -1399,16 +1412,18 @@ class Download:
 
         cover_dimension = self.settings.data.metadata_cover_dimension
 
-        if self.settings.data.metadata_cover_embed or (self.settings.data.cover_album_file and is_parent_album):
+        if album and (
+            self.settings.data.metadata_cover_embed or (self.settings.data.cover_album_file and is_parent_album)
+        ):
             # Do not write CoverDimensions.PxORIGIN to metadata, since it can exceed max metadata file size (>16Mb)
-            url_cover = track.album.image(
+            url_cover = album.image(
                 int(cover_dimension) if cover_dimension != CoverDimensions.PxORIGIN else int(CoverDimensions.Px1280)
             )
             cover_data = self.cover_data(url=url_cover)
 
-        if cover_data and self.settings.data.cover_album_file and is_parent_album:
+        if album and cover_data and self.settings.data.cover_album_file and is_parent_album:
             if cover_dimension == CoverDimensions.PxORIGIN:
-                url_cover_album_file = track.album.image(CoverDimensions.PxORIGIN)
+                url_cover_album_file = album.image(CoverDimensions.PxORIGIN)
                 cover_data_album_file = self.cover_data(url=url_cover_album_file)
             else:
                 cover_data_album_file = cover_data
@@ -1430,7 +1445,7 @@ class Download:
             copy_right=copy_right,
             title=title,
             artists=name_builder_artist(track, delimiter=self.settings.data.metadata_delimiter_artist),
-            album=track.album.name if track.album else "",
+            album=(track.album.name or "") if track.album else "",
             tracknumber=track.track_num,
             date=release_date,
             isrc=isrc,
@@ -1671,7 +1686,7 @@ class Download:
             # Advance progress bar.
             progress.advance(progress_task)
 
-            if not progress_stdout:
+            if not progress_stdout and self.progress_gui is not None:
                 self.progress_gui.list_item.emit(progress.tasks[progress_task].percentage)
 
             # If app is terminated (CTRL+C)
@@ -1775,7 +1790,7 @@ class Download:
         Returns:
             bool: True for ALAC output, excluding requested Dolby Atmos tracks.
         """
-        want_atmos: bool = self.settings.data.download_dolby_atmos and AudioMode.dolby_atmos.value in (
+        want_atmos: bool = self.settings.data.download_dolby_atmos and AudioMode.dolby_atmos in (
             getattr(media, "audio_modes", None) or []
         )
         return self.settings.data.audio_format == AudioFormat.ALAC and not want_atmos
@@ -1834,13 +1849,13 @@ class Download:
 
         return path_media_out
 
-    def _extract_video_stream(self, m3u8_variant: m3u8.M3U8, quality: int) -> tuple[m3u8.M3U8 | bool, str]:
+    def _extract_video_stream(self, m3u8_variant: m3u8.M3U8, quality: int) -> tuple[m3u8.M3U8 | None, str]:
         """Extract the best matching video stream from an m3u8 variant playlist."""
         m3u8_playlist: m3u8.M3U8 | bool = False
         mime_type: str = ""
 
         if not m3u8_variant.playlists:
-            return False, ""
+            return None, ""
 
         # Sort the list to ensure accurate selection of the closest match.
         playlists = sorted(
@@ -1865,6 +1880,6 @@ class Download:
             mime_type = selected.stream_info.codecs or ""
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             self.fn_logger.exception(f"Could not resolve video variant {selected.absolute_uri}")
-            return False, ""
+            return None, ""
 
         return m3u8_playlist, mime_type

@@ -49,10 +49,13 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
 from typing import Any
 
+from PySide6 import QtCore, QtGui, QtWidgets
 from requests.exceptions import HTTPError
 from tidalapi.session import LinkLogin
+from tidalapi.user import LoggedInUser
 
 from tdm_dl import __version__, update_available
 from tdm_dl.dialog import DialogLogin, DialogPreferences, DialogVersion
@@ -84,7 +87,6 @@ from tdm_dl.helper.tidal import (
 
 try:
     import qdarktheme
-    from PySide6 import QtCore, QtGui, QtWidgets
 except ImportError as e:
     print(e)
     print("Qt dependencies missing. Cannot start GUI. Please read the 'README.md' carefully.")
@@ -93,14 +95,15 @@ except ImportError as e:
 
 from ansi2html import Ansi2HTMLConverter
 from rich.progress import Progress
-from tidalapi import Album, Mix, Playlist, Quality, Track, UserPlaylist, Video
+from tidalapi.album import Album
 from tidalapi.artist import Artist
-from tidalapi.media import AudioMode
-from tidalapi.playlist import Folder
+from tidalapi.media import AudioMode, Quality, Track, Video
+from tidalapi.mix import Mix
+from tidalapi.playlist import Folder, Playlist, UserPlaylist
 from tidalapi.session import SearchTypes
 
 from tdm_dl.config import HandlingApp, Settings, Tidal
-from tdm_dl.constants import FAVORITES, QualityVideo, QueueDownloadStatus, TidalLists
+from tdm_dl.constants import FAVORITES, MediaType, QualityVideo, QueueDownloadStatus, TidalLists
 from tdm_dl.download import Download
 from tdm_dl.logger import XStream, logger_gui
 from tdm_dl.model.gui_data import ProgressBars, QueueDownloadItem, ResultItem, StatusbarMessage
@@ -122,7 +125,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
     dl: Download
     threadpool: QtCore.QThreadPool
     tray: QtWidgets.QSystemTrayIcon
-    spinners: dict
+    spinners: dict[QtWidgets.QWidget, QtWaitingSpinner]
     cover_url_current: str = ""
     shutdown: bool = False
     model_tr_results: QtGui.QStandardItemModel = QtGui.QStandardItemModel()
@@ -202,7 +205,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             self.settings.data.window_w,
             self.settings.data.window_h,
         )
-        self.spinners: dict[QtWidgets.QWidget, QtWaitingSpinner] = {}
+        self.spinners = {}
         self.converter_ansi_html: Ansi2HTMLConverter = Ansi2HTMLConverter()
 
     def init_tidal(self, tidal: Tidal | None = None):
@@ -317,7 +320,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         cursor: QtGui.QTextCursor = self.te_debug.textCursor()
         html = self.converter_ansi_html.convert(text)
 
-        cursor.movePosition(QtGui.QTextCursor.End)
+        cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
         cursor.insertHtml(html)
         self.te_debug.setTextCursor(cursor)
         self.te_debug.ensureCursorVisible()
@@ -348,6 +351,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
     def handle_filter_activated(self) -> None:
         """Handle activation of filter headers in the results tree."""
         header = self.tr_results.header()
+        if not isinstance(header, FilterHeader):
+            return
         filters: list[tuple[int, str]] = []
         for i in range(header.count()):
             text: str = header.filter_text(i)
@@ -355,8 +360,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if text:
                 filters.append((i, text))
 
-        proxy_model: HumanProxyModel = self.tr_results.model()
-        proxy_model.filters = filters
+        self.proxy_tr_results.filters = filters
 
     def _init_tree_results(self, tree: QtWidgets.QTreeView, model: QtGui.QStandardItemModel) -> None:
         """Initialize the results tree view and its model.
@@ -377,18 +381,18 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         ## Styling
         tree.sortByColumn(0, QtCore.Qt.SortOrder.AscendingOrder)
         tree.setColumnHidden(1, True)
-        normal_width = max(150, (self.width() * 0.13))  # 12% for normal fields
-        narrow_width = max(90, (self.width() * 0.06))  # 6% for shorter fields
-        skinny_width = max(60, (self.width() * 0.03))  # 3% for very short fields
+        normal_width = max(150, int(self.width() * 0.13))  # 12% for normal fields
+        narrow_width = max(90, int(self.width() * 0.06))  # 6% for shorter fields
+        skinny_width = max(60, int(self.width() * 0.03))  # 3% for very short fields
         tree.setColumnWidth(2, normal_width)  # artist
         tree.setColumnWidth(3, normal_width)  # title
         tree.setColumnWidth(4, normal_width)  # album
         tree.setColumnWidth(5, skinny_width)  # duration
         tree.setColumnWidth(6, narrow_width)  # quality
         tree.setColumnWidth(7, narrow_width)  # date
-        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         # Connect the contextmenu
-        tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         tree.customContextMenuRequested.connect(self.menu_context_tree_results)
 
     def _init_tree_results_model(self, model: QtGui.QStandardItemModel) -> None:
@@ -403,7 +407,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         model.setRowCount(0)
         model.setHorizontalHeaderLabels(labels_column)
 
-    def _init_tree_queue(self, tree: QtWidgets.QTableWidget) -> None:
+    def _init_tree_queue(self, tree: QtWidgets.QTreeWidget) -> None:
         """Initialize the download queue table widget.
 
         Args:
@@ -415,14 +419,14 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         header = tree.header()
 
         if hasattr(header, "setSectionResizeMode"):
-            header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeToContents)
-        tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+            header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         tree.customContextMenuRequested.connect(self.menu_context_queue_download)
 
         # Enable Drag and Drop for reordering
-        tree.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
-        tree.setDragDropMode(QtWidgets.QAbstractItemView.InternalMove)
-        tree.setDefaultDropAction(QtCore.Qt.MoveAction)
+        tree.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+        tree.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.InternalMove)
+        tree.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
 
     def tidal_user_lists(self) -> None:
         """Fetch and emit user playlists, mixes, and favorites from Tidal."""
@@ -441,13 +445,13 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             user_lists (dict[str, list]): Dictionary with 'playlists' (Folder/Playlist) and 'mixes' lists.
         """
         twi_playlists: QtWidgets.QTreeWidgetItem = self.tr_lists_user.findItems(
-            TidalLists.Playlists, QtCore.Qt.MatchExactly, 0
+            TidalLists.Playlists, QtCore.Qt.MatchFlag.MatchExactly, 0
         )[0]
         twi_mixes: QtWidgets.QTreeWidgetItem = self.tr_lists_user.findItems(
-            TidalLists.Mixes, QtCore.Qt.MatchExactly, 0
+            TidalLists.Mixes, QtCore.Qt.MatchFlag.MatchExactly, 0
         )[0]
         twi_favorites: QtWidgets.QTreeWidgetItem = self.tr_lists_user.findItems(
-            TidalLists.Favorites, QtCore.Qt.MatchExactly, 0
+            TidalLists.Favorites, QtCore.Qt.MatchFlag.MatchExactly, 0
         )[0]
 
         # Remove all children if present
@@ -470,7 +474,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 dummy_child.setDisabled(True)
             elif isinstance(item, UserPlaylist | Playlist):
                 twi_child = QtWidgets.QTreeWidgetItem(twi_playlists)
-                name: str = item.name if getattr(item, "name", None) is not None else ""
+                name: str = item.name or ""
                 description: str = f" {item.description}" if item.description else ""
                 info: str = f"({item.num_tracks + item.num_videos} Tracks){description}"
                 twi_child.setText(0, name)
@@ -518,7 +522,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         tree.expandAll()
 
         # Connect the contextmenu
-        tree.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.CustomContextMenu)
         tree.customContextMenuRequested.connect(self.menu_context_tree_lists)
 
     def on_update_check(self, on_startup: bool = True) -> None:
@@ -760,7 +764,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 return
 
             # Get all items from the playlist
-            logger_gui.info(f"Fetching all tracks from: {media_list.name}")
+            logger_gui.info(f"Fetching all tracks from: {name_builder_title(media_list)}")
             media_items = items_results_all(media_list)
 
             # Extract unique album IDs from tracks
@@ -847,7 +851,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                     return albums_dict
 
                 # Reload full album object
-                album = self.tidal.session.album(album_id)
+                album = self.tidal.session.album(str(album_id))
                 albums_dict[album.id] = album
                 logger_gui.debug(f"Loaded album {idx}/{len(album_ids)}: {name_builder_artist(album)} - {album.name}")
 
@@ -907,7 +911,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             logger_gui.info(f"Added: {name_builder_artist(album)} - {album.name}")
 
     def on_copy_url_share(
-        self, tree_target: QtWidgets.QTreeWidget | QtWidgets.QTreeView, point: QtCore.QPoint = None
+        self, tree_target: QtWidgets.QTreeWidget | QtWidgets.QTreeView, point: QtCore.QPoint | None = None
     ) -> None:
         """Copy the share URL of a media item to the clipboard.
 
@@ -915,18 +919,20 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             tree_target (QTreeWidget | QTreeView): The tree widget.
             point (QPoint, optional): The point in the tree. Defaults to None.
         """
+        if point is None:
+            return
         if isinstance(tree_target, QtWidgets.QTreeWidget):
 
             item: QtWidgets.QTreeWidgetItem = tree_target.itemAt(point)
-            media: Album | Artist | Mix | Playlist = get_user_list_media_item(item)
+            if item is None:
+                return
+            media = get_user_list_media_item(item)
         else:
             index: QtCore.QModelIndex = tree_target.indexAt(point)
-            media: Track | Video | Album | Artist | Mix | Playlist = get_results_media_item(
-                index, self.proxy_tr_results, self.model_tr_results
-            )
+            media = get_results_media_item(index, self.proxy_tr_results, self.model_tr_results)
 
         clipboard = QtWidgets.QApplication.clipboard()
-        url_share = media.share_url if hasattr(media, "share_url") else "No share URL available."
+        url_share = getattr(media, "share_url", "") or "No share URL available."
 
         clipboard.clear()
         clipboard.setText(url_share)
@@ -949,7 +955,9 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         for item in items:
             media = get_user_list_media_item(item)
-            queue_dl_item: QueueDownloadItem | None = self.media_to_queue_download_model(media)
+            if not isinstance(media, Artist | Track | Video | Album | Playlist | Mix):
+                continue
+            queue_dl_item = self.media_to_queue_download_model(media)
 
             if queue_dl_item:
                 self.queue_download_media(queue_dl_item)
@@ -1247,7 +1255,9 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         count_digits: int = int(math.log10(len(results) if results else 1)) + 1
 
         for item in results:
-            child: tuple = self.populate_tree_result_child(item=item, index_count_digits=count_digits)
+            child: Sequence[QtGui.QStandardItem] = self.populate_tree_result_child(
+                item=item, index_count_digits=count_digits
+            )
 
             if parent:
                 parent.appendRow(child)
@@ -1340,6 +1350,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         if "http" in query_clean:
             query_clean: str = url_ending_clean(query_clean)
             media_type = get_tidal_media_type(query_clean)
+            if not isinstance(media_type, MediaType):
+                return []
             item_id = get_tidal_media_id(query_clean)
 
             try:
@@ -1351,7 +1363,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
             result_search = {"direct": [media]}
         else:
-            result_search: dict[str, list[SearchTypes]] = search_results_all(
+            result_search: dict[str, Any] = search_results_all(
                 session=self.tidal.session, needle=query_clean, types_media=types_media
             )
 
@@ -1363,7 +1375,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         return result
 
-    def search_result_to_model(self, items: list[SearchTypes]) -> list[ResultItem]:
+    def search_result_to_model(self, items: Sequence[Any]) -> list[ResultItem]:
         """Convert search results to ResultItem models.
 
         Args:
@@ -1397,26 +1409,23 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         # Prepare common data
         explicit = " 🅴" if isinstance(item, Track | Video | Album) and item.explicit else ""
-        date_user_added = (
-            item.user_date_added.strftime("%Y-%m-%d_%H:%M") if getattr(item, "user_date_added", None) else ""
-        )
+        date_user_added = added.strftime("%Y-%m-%d_%H:%M") if (added := getattr(item, "user_date_added", None)) else ""
         date_release = self._get_date_release(item)
 
-        # Map item types to their conversion methods
-        type_handlers = {
-            Track: lambda: self._result_item_from_track(idx, item, explicit, date_user_added, date_release),
-            Video: lambda: self._result_item_from_video(idx, item, explicit, date_user_added, date_release),
-            Playlist: lambda: self._result_item_from_playlist(idx, item, date_user_added, date_release),
-            Album: lambda: self._result_item_from_album(idx, item, explicit, date_user_added, date_release),
-            Mix: lambda: self._result_item_from_mix(idx, item, date_user_added, date_release),
-            Artist: lambda: self._result_item_from_artist(idx, item, date_user_added, date_release),
-            Folder: lambda: self._result_item_from_folder(idx, item, date_user_added),
-        }
-
-        # Find and execute the appropriate handler
-        for item_type, handler in type_handlers.items():
-            if isinstance(item, item_type):
-                return handler()
+        if isinstance(item, Track):
+            return self._result_item_from_track(idx, item, explicit, date_user_added, date_release)
+        if isinstance(item, Video):
+            return self._result_item_from_video(idx, item, explicit, date_user_added, date_release)
+        if isinstance(item, Playlist):
+            return self._result_item_from_playlist(idx, item, date_user_added, date_release)
+        if isinstance(item, Album):
+            return self._result_item_from_album(idx, item, explicit, date_user_added, date_release)
+        if isinstance(item, Mix):
+            return self._result_item_from_mix(idx, item, date_user_added, date_release)
+        if isinstance(item, Artist):
+            return self._result_item_from_artist(idx, item, date_user_added, date_release)
+        if isinstance(item, Folder):
+            return self._result_item_from_folder(idx, item, date_user_added)
 
         return None
 
@@ -1454,7 +1463,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         """
 
         final_quality = quality_audio_highest(item)
-        if hasattr(item, "audio_modes") and AudioMode.dolby_atmos.value in item.audio_modes:
+        if hasattr(item, "audio_modes") and AudioMode.dolby_atmos in (item.audio_modes or []):
             final_quality = f"{final_quality} / Dolby Atmos"
 
         return ResultItem(
@@ -1628,7 +1637,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
     def media_to_queue_download_model(
         self, media: Artist | Track | Video | Album | Playlist | Mix
-    ) -> QueueDownloadItem | bool:
+    ) -> QueueDownloadItem | None:
         """Convert a media object to a QueueDownloadItem for the download queue.
 
         Args:
@@ -1637,16 +1646,16 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Returns:
             QueueDownloadItem | bool: The queue item or False if not available.
         """
-        result: QueueDownloadItem | False
+        result: QueueDownloadItem | None
         name: str = ""
-        quality_audio: Quality = self.settings.data.quality_audio
+        quality_audio: Quality | str = self.settings.data.quality_audio
         quality_video: QualityVideo = self.settings.data.quality_video
         explicit: str = ""
 
         # Check if item is available on TIDAL.
         # Note: Some albums have available=None, which should be treated as available
-        if hasattr(media, "allow_streaming") and not media.allow_streaming:
-            return False
+        if not getattr(media, "allow_streaming", True):
+            return None
 
         # Set "Explicit" tag
         if isinstance(media, Track | Video | Album):
@@ -1656,7 +1665,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         if isinstance(media, Track | Video):
             name = f"{name_builder_artist(media)} - {name_builder_title(media)}{explicit}"
         elif isinstance(media, Playlist | Artist):
-            name = media.name
+            name = media.name or ""
         elif isinstance(media, Album):
             name = f"{name_builder_artist(media)} - {media.name}{explicit}"
         elif isinstance(media, Mix):
@@ -1664,7 +1673,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         # Determine actual quality.
         if isinstance(media, Track | Album):
-            quality_highest: Quality = quality_audio_highest(media)
+            quality_highest: Quality | str = quality_audio_highest(media)
 
             if (
                 self.settings.data.quality_audio == quality_highest
@@ -1682,7 +1691,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 obj=media,
             )
         else:
-            result = False
+            result = None
 
         return result
 
@@ -1709,7 +1718,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.cb_quality_video.currentIndexChanged.connect(self.on_quality_set_video)
         self.tr_lists_user.itemClicked.connect(self.on_list_items_show)
         self.tr_lists_user.itemExpanded.connect(self.on_tr_lists_user_expanded)
-        self.s_spinner_start[QtWidgets.QWidget].connect(self.on_spinner_start)
+        self.s_spinner_start.connect(self.on_spinner_start)
         self.s_spinner_stop.connect(self.on_spinner_stop)
         self.s_item_advance.connect(self.on_progress_item)
         self.s_item_name.connect(self.on_progress_item_name)
@@ -1832,7 +1841,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Args:
             parent_item (QTreeWidgetItem): The parent folder item.
         """
-        folder: Folder | None = get_user_list_media_item(parent_item)
+        folder = get_user_list_media_item(parent_item)
 
         if not isinstance(folder, Folder):
             return
@@ -1897,15 +1906,17 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         """
         folder_id = folder.id if folder.id else "root"
 
+        user = self.tidal.session.user
+        if not isinstance(user, LoggedInUser):
+            return [], []
+
         # Fetch sub-folders with manual pagination
         offset = 0
         limit = 50
         folders = []
 
         while True:
-            batch = self.tidal.session.user.favorites.playlist_folders(
-                limit=limit, offset=offset, parent_folder_id=folder_id
-            )
+            batch = user.favorites.playlist_folders(limit=limit, offset=offset, parent_folder_id=folder_id)
             if not batch:
                 break
             folders.extend(batch)
@@ -1979,7 +1990,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Args:
             item (QtWidgets.QTreeWidgetItem): The tree widget item representing a playlist, mix, or folder.
         """
-        media_list: Album | Playlist | Folder | str = get_user_list_media_item(item)
+        media_list = get_user_list_media_item(item)
 
         # Only if clicked item is not a top level item.
         if media_list:
@@ -1992,7 +2003,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 elif isinstance(media_list, str) and media_list.startswith("fav_"):
                     function_list = favorite_function_factory(self.tidal, media_list)
                     self.list_items_show_result(favorite_function=function_list)
-                else:
+                elif isinstance(media_list, Album | Playlist | Mix | Artist):
                     self.list_items_show_result(media_list)
                     # Load cover asynchronously to avoid blocking the GUI
                     self.thread_it(self.cover_show, media_list)
@@ -2021,9 +2032,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Args:
             index (QtCore.QModelIndex): The index of the clicked item.
         """
-        media: Track | Video | Album | Artist = get_results_media_item(
-            index, self.proxy_tr_results, self.model_tr_results
-        )
+        media = get_results_media_item(index, self.proxy_tr_results, self.model_tr_results)
 
         # Load cover asynchronously to avoid blocking the GUI
         self.thread_it(self.cover_show, media)
@@ -2054,18 +2063,13 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.s_spinner_start.emit(parent_widget)
 
         try:
-            try:
-                cover_url = media.album.image()
-            except Exception:
-                # Only call image() if it exists
-                if hasattr(media, "image") and callable(getattr(media, "image", None)):
-                    try:
-                        cover_url = media.image()
-                    except Exception:
-                        logger_gui.info(f"No cover available (media ID: {getattr(media, 'id', 'unknown')}).")
-                else:
-                    cover_url = None
-
+            image_source = media.album if isinstance(media, Track) else media
+            image = getattr(image_source, "image", None)
+            if callable(image):
+                try:
+                    image_url = image()
+                    cover_url = image_url if isinstance(image_url, str) else ""
+                except Exception:
                     logger_gui.info(f"No cover available (media ID: {getattr(media, 'id', 'unknown')}).")
 
             if cover_url and self.cover_url_current != cover_url:
@@ -2090,7 +2094,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
     def list_items_show_result(
         self,
-        media_list: Album | Playlist | Mix | Artist | None = None,
+        media_list: Album | Playlist | Mix | Artist | Folder | str | None = None,
         point: QtCore.QPoint | None = None,
         parent: QtGui.QStandardItem | None = None,
         favorite_function: Callable | None = None,
@@ -2112,9 +2116,13 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if isinstance(media_list, str):
                 favorite_function = favorite_function_factory(self.tidal, media_list)
 
-            media_items: list[Track | Video | Album] = favorite_function()
+            if favorite_function is None:
+                return
+            media_items = favorite_function()
         else:
-            media_items: list[Track | Video | Album] = items_results_all(media_list)
+            if not isinstance(media_list, Album | Playlist | Mix | Artist):
+                return
+            media_items = items_results_all(media_list)
 
         result: list[ResultItem] = self.search_result_to_model(media_items)
 
@@ -2137,7 +2145,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
     def on_queue_download_clear_all(self) -> None:
         """Clear all items from the download queue."""
         items = [self.tr_queue_download.topLevelItem(i) for i in range(self.tr_queue_download.topLevelItemCount())]
-        self.on_queue_download_remove_items(items)
+        self.on_queue_download_remove_items([item for item in items if item is not None])
 
     def on_queue_download_clear_finished(self) -> None:
         """Clear finished items from the download queue."""
@@ -2149,7 +2157,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Args:
             regex (str): Regular expression to match items.
         """
-        items: list[QtWidgets.QTreeWidgetItem | None] = self.tr_queue_download.findItems(
+        items: list[QtWidgets.QTreeWidgetItem] = self.tr_queue_download.findItems(
             regex, QtCore.Qt.MatchFlag.MatchRegularExpression, column=0
         )
 
@@ -2158,12 +2166,12 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
     def on_queue_download_remove(self) -> None:
         """Remove selected items from the download queue."""
-        items: list[QtWidgets.QTreeWidgetItem | None] = self.tr_queue_download.selectedItems()
+        items: list[QtWidgets.QTreeWidgetItem] = self.tr_queue_download.selectedItems()
 
         if len(items) == 0:
             logger_gui.error("Please select an item from the queue first.")
         else:
-            self.on_queue_download_remove_items(items)
+            self.on_queue_download_remove_items([item for item in items if item is not None])
 
     def on_queue_download_retry_items(self, items: list[QtWidgets.QTreeWidgetItem]) -> None:
         """Retry selected downloads by resetting their status to Waiting.
@@ -2238,16 +2246,14 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
     # TODO: Must happen in main thread. Do not thread this.
     def on_download_results(self) -> None:
         """Download the selected results in the results tree."""
-        items: [HumanProxyModel | None] = self.tr_results.selectionModel().selectedRows()
+        items: list[QtCore.QModelIndex] = self.tr_results.selectionModel().selectedRows()
 
         if len(items) == 0:
             logger_gui.error("Please select a row first.")
         else:
             for item in items:
-                media: Track | Album | Playlist | Video | Artist = get_results_media_item(
-                    item, self.proxy_tr_results, self.model_tr_results
-                )
-                queue_dl_item: QueueDownloadItem = self.media_to_queue_download_model(media)
+                media = get_results_media_item(item, self.proxy_tr_results, self.model_tr_results)
+                queue_dl_item = self.media_to_queue_download_model(media)
 
                 if queue_dl_item:
                     self.queue_download_media(queue_dl_item)
@@ -2270,14 +2276,18 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         self.tr_queue_download.addTopLevelItem(child)
 
         # Enable dragging but disable dropping ON the item (forces insertion between items)
-        child.setFlags(QtCore.Qt.ItemIsSelectable | QtCore.Qt.ItemIsEnabled | QtCore.Qt.ItemIsDragEnabled)
+        child.setFlags(
+            QtCore.Qt.ItemFlag.ItemIsSelectable
+            | QtCore.Qt.ItemFlag.ItemIsEnabled
+            | QtCore.Qt.ItemFlag.ItemIsDragEnabled
+        )
 
     def watcher_queue_download(self) -> None:
         """Monitor the download queue and process items as they become available."""
         handling_app: HandlingApp = HandlingApp()
 
         while not handling_app.event_abort.is_set():
-            items: list[QtWidgets.QTreeWidgetItem | None] = self.tr_queue_download.findItems(
+            items: list[QtWidgets.QTreeWidgetItem] = self.tr_queue_download.findItems(
                 QueueDownloadStatus.Waiting, QtCore.Qt.MatchFlag.MatchExactly, column=0
             )
 
@@ -2285,9 +2295,10 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
                 result: QueueDownloadStatus
                 item: QtWidgets.QTreeWidgetItem = items[0]
                 media: Track | Album | Playlist | Video | Mix | Artist = get_queue_download_media(item)
-                quality_audio: Quality = get_queue_download_quality_audio(item)
+                quality_audio: Quality | str = get_queue_download_quality_audio(item)
                 quality_video: QualityVideo = get_queue_download_quality_video(item)
 
+                item_id = str(id(item))
                 try:
                     self.s_queue_download_item_downloading.emit(item)
 
@@ -2377,13 +2388,10 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Returns:
             QueueDownloadStatus: The status of the download operation.
         """
-        result: QueueDownloadStatus
-        items_media: [Track | Album | Playlist | Video | Mix | Artist]
+        result: QueueDownloadStatus = QueueDownloadStatus.Skipped
+        items_media: Sequence[Track | Album | Playlist | Video | Mix | Artist]
 
-        if isinstance(media, Artist):
-            items_media: [Album] = items_results_all(media)
-        else:
-            items_media = [media]
+        items_media = items_results_all(media) if isinstance(media, Artist) else [media]
 
         download_delay: bool = bool(isinstance(media, Track | Video) and self.settings.data.download_delay)
 
@@ -2421,13 +2429,17 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         Returns:
             QueueDownloadStatus: The status of the download operation.
         """
-        result_dl: bool
-        path_file: str
+        result_dl: bool = False
+        path_file: str | Path = ""
         result: QueueDownloadStatus
         self.s_pb_reset.emit()
         self.s_statusbar_message.emit(StatusbarMessage(message="Download started..."))
 
+        if isinstance(media, Artist):
+            return self.on_queue_download(media, quality_audio, quality_video, event_stop)
         file_template = get_format_template(media, self.settings)
+        if not isinstance(file_template, str):
+            return QueueDownloadStatus.Failed
 
         if isinstance(media, Track | Video):
             result_dl, path_file = dl.item(
@@ -2524,15 +2536,14 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         if load_children:
             item.removeRow(0)
-            media_list: list[Mix | Album | Playlist | Artist] = get_results_media_item(
-                index, self.proxy_tr_results, self.model_tr_results
-            )
+            media_list = get_results_media_item(index, self.proxy_tr_results, self.model_tr_results)
 
             # Show spinner while loading children
             self.s_spinner_start.emit(self.tr_results)
 
             try:
-                self.list_items_show_result(media_list=media_list, parent=item)
+                if isinstance(media_list, Mix | Album | Playlist | Artist):
+                    self.list_items_show_result(media_list=media_list, parent=item)
             finally:
                 self.s_spinner_stop.emit()
 
@@ -2589,7 +2600,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if isinstance(media_track, Track | Video) and media_track.album and media_track.album.id:
                 try:
                     # Use the album ID from the track to fetch the FULL album object from TIDAL
-                    full_album_object = self.tidal.session.album(media_track.album.id)
+                    full_album_object = self.tidal.session.album(str(media_track.album.id))
 
                     # Convert the full album object into a queue item
                     queue_dl_item: QueueDownloadItem | None = self.media_to_queue_download_model(full_album_object)
@@ -2644,7 +2655,9 @@ def gui_activate(tidal: Tidal | None = None) -> None:
         if not sys.argv[0].endswith(".exe"):
             # Arbitrary string
             my_app_id: str = "com.tdm.downloader"
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(my_app_id)
+            windows_libraries = getattr(ctypes, "windll", None)
+            if windows_libraries is not None:
+                windows_libraries.shell32.SetCurrentProcessExplicitAppUserModelID(my_app_id)
 
     window = MainWindow(tidal=tidal, defer_login="--classic-ui" not in sys.argv)
 

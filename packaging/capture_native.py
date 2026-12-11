@@ -15,6 +15,7 @@ PROFILE = tempfile.TemporaryDirectory(prefix="tdm-screenshot-")
 os.environ["XDG_CONFIG_HOME"] = PROFILE.name
 
 from PySide6 import QtCore, QtWidgets
+from PySide6.QtWebEngineWidgets import QWebEngineView
 
 QtCore.QCoreApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 import qdarktheme
@@ -28,7 +29,10 @@ window = MainWindow(defer_login=True)
 install_web_ui(window)
 window.resize(1440, 900)
 window.show()
-view = window.centralWidget()
+central_widget = window.centralWidget()
+if not isinstance(central_widget, QWebEngineView):
+    raise RuntimeError("The desktop WebEngine view was not initialized")
+view: QWebEngineView = central_widget
 shots = []
 routes = ["settings", "home"]
 index = 0

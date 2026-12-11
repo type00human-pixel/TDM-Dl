@@ -34,7 +34,7 @@ def metadata_project() -> ProjectInformation:
     try:
         version: str = metadata.version(DISTRIBUTION_NAME)
     except metadata.PackageNotFoundError:
-        version = "0.34.4"
+        version = "0.34.5"
     return ProjectInformation(version=version, repository_url="")
 
 

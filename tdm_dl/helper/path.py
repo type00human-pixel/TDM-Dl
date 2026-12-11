@@ -11,8 +11,10 @@ from urllib.parse import unquote, urlsplit
 
 from pathvalidate import sanitize_filename, sanitize_filepath
 from pathvalidate.error import ValidationError
-from tidalapi import Album, Mix, Playlist, Track, UserPlaylist, Video
-from tidalapi.media import AudioExtensions
+from tidalapi.album import Album
+from tidalapi.media import AudioExtensions, Track, Video
+from tidalapi.mix import Mix
+from tidalapi.playlist import Playlist, UserPlaylist
 
 from tdm_dl import __name_display__
 from tdm_dl.constants import (
@@ -280,10 +282,10 @@ def _format_artist_names(
         if hasattr(media, "artists"):
             return name_builder_artist(media, delimiter=delimiter_artist)
         elif hasattr(media, "artist"):
-            return media.artist.name
-    elif name == "album_artist":
+            return media.artist.name if media.artist else None
+    elif name == "album_artist" and isinstance(media, Track | Album):
         return name_builder_album_artist(media, first_only=True)
-    elif name == "album_artists":
+    elif name == "album_artists" and isinstance(media, Track | Album):
         return name_builder_album_artist(media, delimiter=delimiter_album_artist)
     return None
 
@@ -310,7 +312,7 @@ def _format_titles(
     elif name == "album_title":
         if isinstance(media, Album):
             return media.name
-        elif isinstance(media, Track):
+        elif isinstance(media, Track) and media.album:
             return media.album.name
     return None
 
@@ -380,10 +382,10 @@ def _format_numbers(
         return calculate_number_padding(
             album_track_num_pad_min,
             media.track_num,
-            media.album.num_tracks if hasattr(media, "album") else 1,
+            (media.album.num_tracks or 1) if isinstance(media, Track) and media.album else 1,
         )
     elif name == "album_num_tracks" and isinstance(media, Track | Video):
-        return str(media.album.num_tracks if hasattr(media, "album") else 1)
+        return str((media.album.num_tracks or 1) if isinstance(media, Track) and media.album else 1)
     elif name == "list_pos" and isinstance(media, Track | Video):
         # TODO: Rename `album_track_num_pad_min` globally.
         return calculate_number_padding(album_track_num_pad_min, list_pos, list_total)
@@ -414,15 +416,15 @@ def _format_ids(
     elif name == "album_id":
         if isinstance(media, Album):
             return str(media.id)
-        elif isinstance(media, Track):
+        elif isinstance(media, Track) and media.album:
             return str(media.album.id)
     # Handle ISRC
     elif name == "isrc" and isinstance(media, Track):
         return media.isrc
     elif name == "album_artist_id" and isinstance(media, Album):
-        return str(media.artist.id)
+        return str(media.artist.id) if media.artist else None
     elif name == "track_artist_id" and isinstance(media, Track):
-        return str(media.album.artist.id)
+        return str(media.album.artist.id) if media.album and media.album.artist else None
     return None
 
 
@@ -443,21 +445,21 @@ def _format_durations(
     if name == "track_duration_seconds" and isinstance(media, Track | Video):
         return str(media.duration)
     elif name == "track_duration_minutes" and isinstance(media, Track | Video):
-        m, s = divmod(media.duration, 60)
+        m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
     # Format album durations
     elif name == "album_duration_seconds" and isinstance(media, Album):
         return str(media.duration)
     elif name == "album_duration_minutes" and isinstance(media, Album):
-        m, s = divmod(media.duration, 60)
+        m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
     # Format playlist durations
-    elif name == "playlist_duration_seconds" and isinstance(media, Album):
+    elif name == "playlist_duration_seconds" and isinstance(media, Playlist):
         return str(media.duration)
-    elif name == "playlist_duration_minutes" and isinstance(media, Album):
-        m, s = divmod(media.duration, 60)
+    elif name == "playlist_duration_minutes" and isinstance(media, Playlist):
+        m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
     return None
@@ -479,12 +481,12 @@ def _format_dates(
     if name == "album_year":
         if isinstance(media, Album):
             return str(media.year)
-        elif isinstance(media, Track):
+        elif isinstance(media, Track) and media.album:
             return str(media.album.year)
     elif name == "album_date":
         if isinstance(media, Album):
             return media.release_date.strftime("%Y-%m-%d") if media.release_date else None
-        elif isinstance(media, Track):
+        elif isinstance(media, Track) and media.album:
             return media.album.release_date.strftime("%Y-%m-%d") if media.album.release_date else None
 
     return None
@@ -506,7 +508,7 @@ def _format_metadata(
     if name == "video_quality" and isinstance(media, Video):
         return media.video_quality
     elif name == "track_quality" and isinstance(media, Track):
-        return ", ".join(tag for tag in media.media_metadata_tags if tag is not None)
+        return ", ".join(tag for tag in media.media_metadata_tags or [] if tag is not None)
     elif (name == "track_explicit" and isinstance(media, Track | Video)) or (
         name == "album_explicit" and isinstance(media, Album)
     ):
@@ -514,7 +516,7 @@ def _format_metadata(
     elif name == "media_type":
         if isinstance(media, Album):
             return media.type
-        elif isinstance(media, Track):
+        elif isinstance(media, Track) and media.album:
             return media.album.type
     return None
 
@@ -537,10 +539,10 @@ def _format_volumes(
     elif name == "track_volume_num" and isinstance(media, Track | Video):
         return str(media.volume_num)
     elif name == "track_volume_num_optional" and isinstance(media, Track | Video):
-        num_volumes: int = media.album.num_volumes if hasattr(media, "album") else 1
+        num_volumes: int = (media.album.num_volumes or 1) if isinstance(media, Track) and media.album else 1
         return "" if num_volumes == 1 else str(media.volume_num)
     elif name == "track_volume_num_optional_CD" and isinstance(media, Track | Video):
-        num_volumes: int = media.album.num_volumes if hasattr(media, "album") else 1
+        num_volumes: int = (media.album.num_volumes or 1) if isinstance(media, Track) and media.album else 1
         return "" if num_volumes == 1 else f"CD{media.volume_num!s}"
     return None
 
