@@ -43,7 +43,7 @@ class WindowDragStrip(QtWidgets.QWidget):
 
 def blend_titlebar(window: Any) -> None:
     """Blend the native title bar into the dark desktop background on macOS."""
-    if sys.platform != "darwin":
+    if sys.platform != "darwin" or QtGui.QGuiApplication.platformName() != "cocoa":
         return
     if not window.findChild(WindowDragStrip):
         WindowDragStrip(window)
