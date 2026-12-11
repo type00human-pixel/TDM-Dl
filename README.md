@@ -37,9 +37,9 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 
 ## See it in action
 
-[![Watch the 2-minute feature tour](docs/assets/video-cover.png)](https://github.com/type00human-pixel/TDM-Dl/releases/download/v0.34.3/TDM-Downloader-Feature-Tour-FullHD.mp4)
+[![Watch the 2-minute feature tour](docs/assets/video-cover.png)](https://vimeo.com/1254304441)
 
-**[Watch / download the Full HD feature tour](https://github.com/type00human-pixel/TDM-Dl/releases/download/v0.34.3/TDM-Downloader-Feature-Tour-FullHD.mp4)** — connect your account, choose quality and format, configure artwork and lyrics, search for a track, and manage the queue.
+**[Watch the Full HD feature tour on Vimeo](https://vimeo.com/1254304441)** — connect your account, choose quality and format, configure artwork and lyrics, search for a track, and manage the queue.
 
 Recorded from the real app. Private account details are hidden; browser authorization is omitted and an existing authorized session is resumed. The full-track ALAC download is real.
 
@@ -70,7 +70,7 @@ These are native app captures using signed-out, isolated profiles. They are not 
 
 </details>
 
-## Filename templates
+## Settings — Possible Tags
 
 Placeholders are **case-sensitive** and use names such as `{artist_name}`, `{album_title}` and `{album_track_num}`. CamelCase placeholders from other downloaders, such as `{ArtistName}` or `{TrackTitle}`, are not aliases in this app.
 
