@@ -110,7 +110,7 @@ For development, install `requirements-dev.txt`, then run `make test` and `make 
 
 TDM Downloader is free and open source. Contributions are optional and help with maintenance and development.
 
-**[☕ Support TDM Downloader on Ko-fi](https://ko-fi.com/tdm_downloader)**
+[![Support me on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/tdm_downloader)
 
 Found a problem? [Open an issue](https://github.com/type00human-pixel/TDM-Dl/issues) with your OS, CPU architecture, app version, steps to reproduce, and a log with account information removed.
 

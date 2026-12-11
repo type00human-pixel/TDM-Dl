@@ -1376,3 +1376,27 @@ html[lang="th"] .sidebar-label {
   max-width: 100%;
   height: auto;
 }
+
+/* Source-quality labels remain distinct from the selected output codec. */
+.audio-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  font: 600 10px/1.4 ui-monospace, monospace;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.audio-quality--hires { color: #ffb020; }
+.audio-quality--lossless { color: #22df91; }
+.audio-quality--high { color: #72b7ff; }
+.audio-quality--low { color: #b5aec8; }
+.audio-quality--other { color: #b7c1ca; }
+.tracks .track-number {
+  width: 38px;
+  text-align: right;
+  color: #a5a5a5;
+  font-variant-numeric: tabular-nums;
+}
