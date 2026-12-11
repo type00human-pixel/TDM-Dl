@@ -1020,7 +1020,17 @@ document.addEventListener("submit", async (e) => {
     }
   }
 });
+// Chromium turns trackpad pinch into Ctrl+wheel. Keep ordinary scrolling intact.
+document.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || e.metaKey) e.preventDefault();
+}, {passive: false, capture: true});
+for (const gesture of ["gesturestart", "gesturechange", "gestureend"])
+  document.addEventListener(gesture, (e) => e.preventDefault(), {passive: false});
 document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && ["+", "=", "-", "0"].includes(e.key)) {
+    e.preventDefault();
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === "k") {
     e.preventDefault();
     document.getElementById("query")?.focus();

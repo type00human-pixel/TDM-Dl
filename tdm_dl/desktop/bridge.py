@@ -32,6 +32,7 @@ from tdm_dl.desktop.account import DesktopAccount
 from tdm_dl.desktop.links import tidal_reference
 from tdm_dl.desktop.updates import check_update
 from tdm_dl.desktop.window_style import blend_titlebar
+from tdm_dl.desktop.zoom import ZoomLock
 from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.logger import logger_gui
 from tdm_dl.model.cfg import HelpSettings
@@ -928,6 +929,19 @@ def install_web_ui(controller: MainWindow) -> None:
         view.setAttribute(QtCore.Qt.WidgetAttribute.WA_ContentsMarginsRespectsSafeArea, False)
     page: LocalPage = LocalPage(view)
     view.setPage(page)
+    view.setZoomFactor(1.0)
+    zoom_lock = ZoomLock(view)
+    view.installEventFilter(zoom_lock)
+
+    def lock_zoom_input(ok: bool) -> None:
+        """Apply the zoom lock to Chromium's input widget after navigation."""
+        view.setZoomFactor(1.0)
+        proxy = view.focusProxy()
+        if proxy:
+            proxy.installEventFilter(zoom_lock)
+
+    view.loadFinished.connect(lock_zoom_input)
+
     page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
     channel: QWebChannel = QWebChannel(page)
     bridge: MusicBridge = MusicBridge(controller)
