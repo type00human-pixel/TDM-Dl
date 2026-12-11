@@ -7,7 +7,7 @@
 A desktop app for browsing TIDAL and saving music with a redesigned interface.
 Available for **Windows · macOS Intel · Apple Silicon** with **English / ไทย** UI.
 
-[![Release](https://img.shields.io/badge/release-0.34.3-35d9c8)](https://github.com/type00human-pixel/TDM-Dl/releases/tag/v0.34.3)
+[![Release](https://img.shields.io/github/v/release/type00human-pixel/TDM-Dl?label=release&color=35d9c8)](https://github.com/type00human-pixel/TDM-Dl/releases/latest)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 [![Support on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20development-ff5e5b)](https://ko-fi.com/tdm_downloader)
 
