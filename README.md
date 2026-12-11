@@ -19,7 +19,7 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 
 ## Download
 
-**Latest: 0.34.4** — balanced track columns, improved artist artwork, version checking, and a unified macOS header with window dragging and zoom protection.
+**Latest: 0.34.5** — project-wide Python compatibility fixes, safer handling of incomplete metadata, and download integrity checks.
 
 | Your computer | Download |
 | --- | --- |

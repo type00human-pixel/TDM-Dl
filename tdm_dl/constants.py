@@ -1,7 +1,7 @@
 import base64
 from enum import StrEnum
 
-from tidalapi import Quality
+from tidalapi.media import Quality
 
 CTX_TIDAL: str = "tidal"
 REQUESTS_TIMEOUT_SEC: int = 45

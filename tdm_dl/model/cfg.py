@@ -1,14 +1,13 @@
 from dataclasses import dataclass
 
-from dataclasses_json import dataclass_json
-from tidalapi import Quality
+from dataclasses_json import DataClassJsonMixin
+from tidalapi.media import Quality
 
 from tdm_dl.constants import AudioFormat, CoverDimensions, InitialKey, MetadataTargetUPC, QualityVideo
 
 
-@dataclass_json
 @dataclass
-class Settings:
+class Settings(DataClassJsonMixin):
     interface_language: str = "en"
     skip_existing: bool = True
     lyrics_embed: bool = False
@@ -26,7 +25,7 @@ class Settings:
     download_delay: bool = True
     download_base_path: str = "~/download"
     audio_format: AudioFormat = AudioFormat.ORIGINAL
-    quality_audio: Quality = Quality.low_320k
+    quality_audio: Quality | str = Quality.low_320k
     quality_video: QualityVideo = QualityVideo.P480
     download_dolby_atmos: bool = False
     format_album: str = (
@@ -68,9 +67,8 @@ class Settings:
     initial_key_format: InitialKey = InitialKey.ALPHANUMERIC
 
 
-@dataclass_json
 @dataclass
-class HelpSettings:
+class HelpSettings(DataClassJsonMixin):
     interface_language: str = "Choose the application language. TIDAL titles and editorial content stay unchanged."
     audio_format: str = (
         "Original keeps the downloaded format. Apple Lossless (ALAC .m4a) preserves the source audio "
@@ -146,9 +144,8 @@ class HelpSettings:
     initial_key_format: str = "Format for Initial Key metadata tag: 'alphanumeric' (default) or 'classic'."
 
 
-@dataclass_json
 @dataclass
-class Token:
+class Token(DataClassJsonMixin):
     token_type: str | None = None
     access_token: str | None = None
     refresh_token: str | None = None
