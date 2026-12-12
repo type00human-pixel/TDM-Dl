@@ -2,9 +2,9 @@
 
 # TDM Downloader
 
-**Your music. Your quality. Your collection.**
+**An open-source desktop client for TIDAL.**
 
-A desktop app for browsing TIDAL and saving music with a redesigned interface.
+A desktop app for browsing TIDAL and managing downloads, with a redesigned interface.
 Available for **Windows · macOS Intel · Apple Silicon** with **English / ไทย** UI.
 
 [![Release](https://img.shields.io/github/v/release/type00human-pixel/TDM-Dl?label=release&color=35d9c8)](https://github.com/type00human-pixel/TDM-Dl/releases/latest)
@@ -33,7 +33,7 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 - **Windows:** extract the entire ZIP, keep the `TDM-Dl` folder together, and open `TDM-Dl.exe`. The app has no publisher certificate.
 - Sign in using your own TIDAL account. Available media and quality depend on your account, subscription, and the source.
 
-[All releases and checksums](https://github.com/type00human-pixel/TDM-Dl/releases) · [Downloads & optional support on Ko-fi](https://ko-fi.com/tdm_downloader)
+[All releases and checksums](https://github.com/type00human-pixel/TDM-Dl/releases)
 
 ## See it in action
 
@@ -41,7 +41,7 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 
 **[Watch the Full HD feature tour on Vimeo](https://vimeo.com/1254304441)** — connect your account, choose quality and format, configure artwork and lyrics, search for a track, and manage the queue.
 
-Recorded from the real app. Private account details are hidden; browser authorization is omitted and an existing authorized session is resumed. The full-track ALAC download is real.
+Recorded from the app. Private account details are hidden; browser authorization is omitted and an existing authorized session is resumed. The tour demonstrates search, download settings, and queue controls.
 
 ## Features
 
@@ -108,7 +108,7 @@ For development, install `requirements-dev.txt`, then run `make test` and `make 
 
 ## Support
 
-TDM Downloader is free and open source. Contributions are optional and help with maintenance and development.
+TDM Downloader is free and open source. Optional contributions support project maintenance and development.
 
 [![Support me on Ko-fi](https://storage.ko-fi.com/cdn/kofi2.png?v=3)](https://ko-fi.com/tdm_downloader)
 
@@ -116,6 +116,12 @@ Found a problem? [Open an issue](https://github.com/type00human-pixel/TDM-Dl/iss
 
 ## Credits & license
 
-Maintained by **humantype00**, built upon **tidal-dl-ng** by **Robert Honz (exislow)** and its contributors. See [CREDITS.md](CREDITS.md).
+Built upon **tidal-dl-ng** by **Robert Honz (exislow)** and its contributors. See [CREDITS.md](CREDITS.md) for project and third-party credits.
 
-Licensed under **AGPL-3.0-only**. Desktop ZIPs include the corresponding source and license notices. FFmpeg source, build options and its license are included as well. TDM Downloader is an independent project and is not affiliated with TIDAL.
+Licensed under **AGPL-3.0-only**. Desktop ZIPs include the corresponding source and license notices. FFmpeg source, build options and its license are included as well.
+
+## Disclaimer
+
+TDM Downloader is an independent, open-source project and is not affiliated with, endorsed by, or sponsored by TIDAL. TIDAL and related marks belong to their respective owners.
+
+You are responsible for ensuring that your use of this software complies with applicable laws, your account terms, and the rights attached to any media you access. Content availability and quality depend on the source and your account. This project does not host media. The software is provided under the terms of the AGPL-3.0-only license; see [LICENSE](LICENSE) for warranty and liability terms.
