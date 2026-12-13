@@ -23,7 +23,6 @@ def decrypt_security_token(security_token: str) -> tuple[bytes, bytes]:
     # Do not change this
     master_key_b64 = "UIlTTEMmmLfGowo/UC60x2H45W6MdGgTRfo/umg4754="
 
-    # Decode the base64 strings to ascii strings
     master_key = base64.b64decode(master_key_b64)
     decoded_token = base64.b64decode(security_token)
 
@@ -31,10 +30,8 @@ def decrypt_security_token(security_token: str) -> tuple[bytes, bytes]:
     iv = decoded_token[:16]
     encrypted_st = decoded_token[16:]
 
-    # Initialize decryptor
     decryptor = AES.new(master_key, AES.MODE_CBC, iv)
 
-    # Decrypt the security token
     decrypted_st = decryptor.decrypt(encrypted_st)
 
     # Get the audio stream decryption key and nonce from the decrypted security token
@@ -56,10 +53,8 @@ def decrypt_file(
     counter = Counter.new(64, prefix=nonce, initial_value=0)
     decryptor = AES.new(key, AES.MODE_CTR, counter=counter)
 
-    # Open and decrypt
     with path_file_encrypted.open("rb") as f_src:
         audio_decrypted = decryptor.decrypt(f_src.read())
 
-        # Replace with decrypted file
         with path_file_destination.open("wb") as f_dst:
             f_dst.write(audio_decrypted)

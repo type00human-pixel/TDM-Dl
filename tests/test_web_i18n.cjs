@@ -27,8 +27,22 @@ assert.equal(i18n.text("Home", "th"), "หน้าหลัก");
 assert.equal(i18n.text("Home", "en"), "Home");
 assert.equal(i18n.text("Don Toliver", "th"), "Don Toliver");
 assert.equal(i18n.text("3 items", "th"), "3 รายการ");
+assert.equal(i18n.text("Show tracks", "th"), "แสดงรายการเพลง");
+assert.equal(i18n.text("Retry download", "ja"), "再試行");
+assert.equal(i18n.text("Downloading", "ja"), "ダウンロード中");
+assert.equal(i18n.text("3 items", "ja"), "3 件");
 const html = fs.readFileSync("tdm_dl/ui/web/index.html", "utf8");
 assert(html.indexOf('src="i18n.js"') < html.indexOf('src="app.js"'));
 console.log(
   "Thai settings-label coverage, language fallback, and script loading order passed.",
 );
+
+for (const language of ["th", "ja", "zh-CN", "es"]) {
+  const dictionary = i18n.translations[language];
+  assert.deepEqual(Object.keys(dictionary).sort(), Object.keys(i18n.thai).sort());
+  assert(Object.values(dictionary).every((value) => value.trim()));
+  assert.equal(i18n.text("Don Toliver", language), "Don Toliver");
+  assert(source.includes('["' + language + '",'));
+}
+assert(!source.includes("⌘ K"));
+assert(!source.includes("Saved albums and playlists,"));

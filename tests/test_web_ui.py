@@ -1,6 +1,7 @@
 """Regression coverage for the local desktop bridge."""
 
 import json
+from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
@@ -9,7 +10,7 @@ import pytest
 from PySide6 import QtCore, QtWidgets
 from tidalapi.media import Track, Video
 
-from tdm_dl.constants import AudioFormat
+from tdm_dl.constants import AudioFormat, QueueDownloadStatus
 from tdm_dl.desktop.bridge import InterfaceError, MusicBridge, media_payload
 from tdm_dl.model.cfg import Settings, Token
 
@@ -122,6 +123,8 @@ def test_media_payload_does_not_embed_non_https_artwork() -> None:
     media.artist = None
     media.media_metadata_tags = []
     media.explicit = False
+    media.audio_modes = ["DOLBY_ATMOS"]
+    assert media_payload(media)["atmos"]
     assert media_payload(media)["cover"] == ""
 
 
@@ -301,11 +304,12 @@ def test_successful_restore_persists_refreshed_session(bridge: MusicBridge) -> N
     """Refreshed access details remain available after the next application restart."""
     tidal: Any = bridge._controller.tidal
     tidal.token_from_storage = True
-    tidal.data = Token()
+    tidal.data = Token("Bearer", "saved-access", "saved-refresh", 1000.0)
     tidal.session.load_oauth_session.return_value = True
     tidal.token_persist = MagicMock()
     bridge.account.busy = True
     bridge.account._restore()
+    assert tidal.session.load_oauth_session.call_args.args[3] == datetime.fromtimestamp(1000)
     tidal.token_persist.assert_called_once()
     assert bridge.account.logged_in
     assert not bridge.account.busy
@@ -666,3 +670,165 @@ def test_artist_picture_recovers_only_matching_id() -> None:
     wrong.image.assert_not_called()
     assert artist_picture(session, "3", "Absent") == ""
     artist_picture.cache_clear()
+
+
+def test_desktop_queue_can_retry_failed_and_move_waiting_items(bridge: MusicBridge) -> None:
+    """The desktop commands change only failed or waiting rows, as appropriate."""
+    controller: Any = bridge._controller
+    tree = QtWidgets.QTreeWidget()
+    controller.tr_queue_download = tree
+    controller.on_queue_download_retry_items = MagicMock()
+    first, failed, second = (
+        QtWidgets.QTreeWidgetItem([status])
+        for status in (QueueDownloadStatus.Waiting, QueueDownloadStatus.Failed, QueueDownloadStatus.Waiting)
+    )
+    tree.addTopLevelItems([first, failed, second])
+    assert not bridge._local_request("retry_download", {"id": str(id(first))})
+    assert bridge._local_request("retry_download", {"id": str(id(failed))})
+    controller.on_queue_download_retry_items.assert_called_once_with([failed])
+    assert not bridge._local_request("move_download_earlier", {"id": str(id(failed))})
+    assert bridge._local_request("move_download_earlier", {"id": str(id(second))})
+    assert tree.topLevelItem(0) is second
+    assert tree.topLevelItem(1) is first
+    assert tree.topLevelItem(2) is failed
+
+
+def test_desktop_queue_retries_one_failed_track(bridge: MusicBridge) -> None:
+    """Retrying a child leaves other failed tracks available for a later attempt."""
+    controller: Any = bridge._controller
+    tree = QtWidgets.QTreeWidget()
+    controller.tr_queue_download = tree
+    controller.on_queue_download_retry_items = MagicMock()
+    queue_item = QtWidgets.QTreeWidgetItem([QueueDownloadStatus.Failed])
+    tree.addTopLevelItem(queue_item)
+    role = QtCore.Qt.ItemDataRole.UserRole
+    tracks = [
+        {"title": "Home", "status": QueueDownloadStatus.Finished},
+        {"title": "Track 2", "status": QueueDownloadStatus.Failed},
+        {"title": "Track 3", "status": QueueDownloadStatus.Failed},
+    ]
+    queue_item.setData(2, role, tracks)
+    payload = {"id": str(id(queue_item))}
+    assert not bridge._local_request("retry_download_track", {**payload, "position": 0})
+    assert bridge._local_request("retry_download_track", {**payload, "position": 1})
+    assert queue_item.data(3, role) == frozenset({1})
+    assert [track["status"] for track in queue_item.data(2, role)] == [
+        QueueDownloadStatus.Finished,
+        QueueDownloadStatus.Waiting,
+        QueueDownloadStatus.Failed,
+    ]
+    controller.on_queue_download_retry_items.assert_called_once_with([queue_item])
+    assert bridge._save_settings({"interface_language": "ja"})
+
+
+def test_restore_desktop_queue_after_login(bridge: MusicBridge, tmp_path, monkeypatch) -> None:
+    """Restore paused entries and their selected qualities without storing the session."""
+    from threading import Event
+
+    from tdm_dl.desktop.downloads import DownloadJournal
+
+    monkeypatch.setattr("tdm_dl.desktop.bridge.path_config_base", lambda: str(tmp_path))
+    controller: Any = bridge._controller
+    controller.tidal.session.user.id = 100
+    controller.tr_queue_download = QtWidgets.QTreeWidget()
+    controller.dl.event_run = Event()
+    controller.pb_queue_download_pause = MagicMock()
+    row = {"kind": "album", "id": "42", "title": "Demo", "type": "Album", "audio": "LOSSLESS", "video": "720"}
+    journal = DownloadJournal(tmp_path, "100")
+    journal.save([row], True)
+    bridge._start_journal(True, "")
+    controller.pb_queue_download_pause.assert_called_once()
+    item = controller.tr_queue_download.topLevelItem(0)
+    assert item.text(2) == "Demo"
+    assert item.data(1, QtCore.Qt.ItemDataRole.UserRole) == row
+    bridge._checkpoint()
+    assert journal.restore()[0] == [row]
+    item.setText(0, QueueDownloadStatus.Finished)
+    bridge._checkpoint()
+    assert journal.restore()[0] == []
+
+
+def test_portable_settings(bridge: MusicBridge, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Export only portable values and reject executable paths, tokens and invalid preferences."""
+    target = tmp_path / "settings.json"
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_: (str(target), ""))
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *_: (str(target), ""))
+    controller: Any = bridge._controller
+    controller.settings.data.download_base_path = "/private/personal"
+    controller.tidal.data = Token("Bearer", "private-access", "private-refresh", 1000.0)
+    controller.settings.data.notify_finished = True
+    assert bridge._local_request("export_preferences", {})
+    assert "private" not in target.read_text()
+    data = json.loads(target.read_text())
+    controller.settings.data.notify_finished = False
+    assert bridge._local_request("import_preferences", {})
+    assert controller.settings.data.notify_finished
+    for key, value in (
+        ("token", "secret"),
+        ("path_binary_ffmpeg", str(target.parent / "file")),
+        ("auto_retries", 6),
+        ("format_track", "../out"),
+        ("notify_finished", 0),
+    ):
+        target.write_text(json.dumps({**data, "preferences": {key: value}}))
+        with pytest.raises(ValueError):
+            bridge._local_request("import_preferences", {})
+    controller.settings.save.assert_called_once()
+
+
+def test_presets(bridge: MusicBridge, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Named presets survive reopening and leave interface settings alone."""
+    monkeypatch.setattr("tdm_dl.desktop.bridge.path_config_base", lambda: str(tmp_path))
+    rows = bridge._local_request("presets", {"name": "เพลง"})
+    assert rows == bridge._local_request("presets", {})
+    assert rows[0]["values"]["skip_existing"]
+    assert not {"interface_language", "notify_finished", "download_base_path"} & rows[0]["values"].keys()
+    assert bridge._local_request("presets", {"name": "เพลง", "delete": True}) == []
+
+
+def test_recent_searches(tmp_path: Any) -> None:
+    """Searches are bounded, account-specific and removable."""
+    from tdm_dl.desktop.downloads import DownloadJournal
+
+    journal = DownloadJournal(tmp_path, "one")
+    for number in range(18):
+        journal.searches("add", str(number))
+    rows = journal.searches("add", "10")
+    assert len(rows) == 15 and rows[:2] == ["10", "17"]
+    assert journal.searches("add", "https://example.org") == rows
+    assert DownloadJournal(tmp_path, "two").searches("list") == []
+    assert DownloadJournal(tmp_path, "one").searches("delete", "10") == rows[1:]
+    assert journal.searches("clear") == []
+
+
+def test_tray_controls(bridge: MusicBridge) -> None:
+    """Verify localized success notifications and guard against hiding without a tray."""
+    from tdm_dl.desktop.bridge import DesktopTray
+
+    tray = MagicMock()
+    tray.window.settings.data = Settings(interface_language="th", notify_finished=True, minimize_to_tray=True)
+    item = QtWidgets.QTreeWidgetItem(["", "", "Home"])
+    DesktopTray.notify(tray, item)
+    tray.showMessage.assert_called_once_with("ดาวน์โหลดเสร็จแล้ว", "Home")
+    tray.isSystemTrayAvailable.return_value = False
+    DesktopTray.hide_minimized(tray)
+    tray.window.hide.assert_not_called()
+    tray.isSystemTrayAvailable.return_value = True
+    tray.icon.return_value.isNull.return_value = False
+    DesktopTray.hide_minimized(tray)
+    tray.window.hide.assert_called_once()
+    DesktopTray.restore(tray)
+    tray.window.showNormal.assert_called_once()
+
+
+def test_queue_resolves_after_atmos(bridge: MusicBridge) -> None:
+    """Resolve the selected ID in the original catalog, with a localized failure key."""
+    from tidalapi.exceptions import ObjectNotFound
+
+    tidal = bridge._controller.tidal
+    tidal.session.track.side_effect = ObjectNotFound("Track with id 404291609 not found")
+    replies = []
+    bridge.response.connect(lambda _, message: replies.append(json.loads(message)))
+    bridge._network_request("1", "queue", {"items": [{"kind": "track", "id": "404291609"}]})
+    tidal.session.track.assert_called_once_with("404291609")
+    assert replies[0]["error"].startswith("TIDAL could not find this version.")

@@ -411,7 +411,6 @@ def download(
         bool: True if download was successful, False otherwise.
     """
     if not urls:
-        # Read the text file provided.
         if file_urls:
             text: str = file_urls.read_text()
             urls = text.splitlines()
@@ -447,10 +446,8 @@ def download_fav_tracks(
     Returns:
         bool: Download result.
     """
-    # Method name
     func_name_favorites: str = FAVORITES["fav_tracks"]["function_name"]
 
-    # Parse timestamp if provided
     since_datetime: datetime | None = None
     if since:
         since_datetime = parse_timestamp(since)
@@ -482,10 +479,8 @@ def download_fav_artists(
     Returns:
         bool: Download result.
     """
-    # Method name
     func_name_favorites: str = FAVORITES["fav_artists"]["function_name"]
 
-    # Parse timestamp if provided
     since_datetime: datetime | None = None
     if since:
         since_datetime = parse_timestamp(since)
@@ -517,10 +512,8 @@ def download_fav_albums(
     Returns:
         bool: Download result.
     """
-    # Method name
     func_name_favorites: str = FAVORITES["fav_albums"]["function_name"]
 
-    # Parse timestamp if provided
     since_datetime: datetime | None = None
     if since:
         since_datetime = parse_timestamp(since)
@@ -552,10 +545,8 @@ def download_fav_videos(
     Returns:
         bool: Download result.
     """
-    # Method name
     func_name_favorites: str = FAVORITES["fav_videos"]["function_name"]
 
-    # Parse timestamp if provided
     since_datetime: datetime | None = None
     if since:
         since_datetime = parse_timestamp(since)
@@ -577,10 +568,8 @@ def _download_fav_factory(ctx: typer.Context, func_name_favorites: str, since: d
     ctx.invoke(login, ctx)
     func_favorites: Callable = getattr(ctx.obj[CTX_TIDAL].session.user.favorites, func_name_favorites)
 
-    # Get all favorite items
     all_media: list = list(func_favorites())
 
-    # Filter by timestamp if provided (only for items with user_date_added attribute)
     if since is not None:
         console: Console = Console()
         console.print(f"[cyan]Filtering favorites added since: {since.strftime('%Y-%m-%d %H:%M:%S')}[/cyan]")
@@ -629,7 +618,6 @@ def handle_sigint_term(signum, frame):
 
 
 if __name__ == "__main__":
-    # Catch CTRL+C
     signal.signal(signal.SIGINT, handle_sigint_term)
     signal.signal(signal.SIGTERM, handle_sigint_term)
 

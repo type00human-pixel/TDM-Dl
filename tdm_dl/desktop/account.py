@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from time import time
 from typing import TYPE_CHECKING, Any
 
@@ -70,17 +71,36 @@ class DesktopAccount(QtCore.QObject):
         try:
             tidal: Any = self._controller.tidal
             tidal.is_pkce = False
-            if not tidal.token_from_storage:
+            token: Token = tidal.data
+            if not (tidal.token_from_storage and token.token_type and token.access_token):
                 self.finished.emit(False, "Sign in to connect your TIDAL account.")
                 return
+
+            expiry: datetime | None = datetime.fromtimestamp(token.expiry_time) if token.expiry_time else None
             # Keep saved credentials on transient server/network failures.
             result: bool = tidal.session.load_oauth_session(
-                tidal.data.token_type,
-                tidal.data.access_token,
-                tidal.data.refresh_token,
-                tidal.data.expiry_time,
+                token.token_type,
+                token.access_token,
+                token.refresh_token,
+                expiry,
                 is_pkce=False,
             )
+            # tidalapi only refreshes automatically for a specific error message.
+            if (
+                not result
+                and token.refresh_token
+                and expiry is not None
+                and expiry <= datetime.now(UTC).replace(tzinfo=None)
+                and tidal.session.access_token == token.access_token
+                and tidal.session.token_refresh(token.refresh_token)
+            ):
+                result = tidal.session.load_oauth_session(
+                    tidal.session.token_type,
+                    tidal.session.access_token,
+                    tidal.session.refresh_token,
+                    tidal.session.expiry_time,
+                    is_pkce=False,
+                )
             if result:
                 tidal.token_persist()
             self.finished.emit(result, "" if result else "Sign in to connect your TIDAL account.")
@@ -216,9 +236,6 @@ class DesktopAccount(QtCore.QObject):
         new_session: Session = Session(Config(item_limit=10000))
         tidal.logout()
         tidal.session = new_session
-        tidal.original_client_id = tidal.session.config.client_id
-        tidal.original_client_secret = tidal.session.config.client_secret
-        tidal.is_atmos_session = False
         tidal.data = Token()
         self._controller.dl.session = tidal.session
         self._controller.on_queue_download_clear_all()

@@ -12,11 +12,6 @@ from typing import Any
 from tidalapi.media import Quality, VideoQuality
 from tidalapi.session import Config, Session
 
-from tdm_dl.constants import (
-    ATMOS_CLIENT_ID,
-    ATMOS_CLIENT_SECRET,
-    ATMOS_REQUEST_QUALITY,
-)
 from tdm_dl.helper.decorator import SingletonMeta
 from tdm_dl.helper.ffmpeg import resolve_ffmpeg
 from tdm_dl.helper.path import path_config_base, path_file_settings, path_file_token
@@ -33,15 +28,12 @@ class BaseConfig[ConfigModel: (ModelSettings, ModelToken)]:
     def save(self, config_to_compare: str | None = None) -> None:
         data_json = self.data.to_json()
 
-        # If old and current config is equal, skip the write operation.
         if config_to_compare == data_json:
             return
 
-        # Try to create the base folder.
         os.makedirs(self.path_base, exist_ok=True)
 
         with open(self.file_path, encoding="utf-8", mode="w") as f:
-            # Save it in a pretty format
             obj_json_config = json.loads(data_json)
             json.dump(obj_json_config, f, indent=4)
 
@@ -69,11 +61,9 @@ class BaseConfig[ConfigModel: (ModelSettings, ModelToken)]:
             if isinstance(e, ValueError):
                 path_bak = path + ".bak"
 
-                # First check if a backup file already exists. If yes, remove it.
                 if os.path.exists(path_bak):
                     os.remove(path_bak)
 
-                # Move the invalid config file to the backup location.
                 shutil.move(path, path_bak)
                 print(
                     "Something is wrong with your config. Maybe it is not compatible anymore due to a new app version."
@@ -106,19 +96,7 @@ class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
         self.cls_model = ModelToken
         tidal_config: Config = Config(item_limit=10000)
         self.session = Session(tidal_config)
-        self.original_client_id = self.session.config.client_id
-        self.original_client_secret = self.session.config.client_secret
-        # Lock to ensure session-switching is thread-safe.
-        # This lock protects against a race condition where one thread
-        # changes the session credentials while another is using them.
-        # It is intentionally held by Download._get_stream_info
-        # for the *entire* duration of the credential switch AND
-        # the get_stream() call.
         self.stream_lock = Lock()
-        # State-tracking flag to prevent redundant, expensive
-        # session re-authentication when the session is already in the
-        # correct mode (Atmos or Normal).
-        self.is_atmos_session = False
         self.file_path = path_file_token()
         self.token_from_storage = self.read(self.file_path)
 
@@ -130,8 +108,7 @@ class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
         if settings:
             self.settings = settings
 
-        if not self.is_atmos_session:
-            self.session.audio_quality = Quality(self.settings.data.quality_audio)
+        self.session.audio_quality = Quality(self.settings.data.quality_audio)
         self.session.video_quality = VideoQuality.high
 
         return True
@@ -151,10 +128,7 @@ class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
                 )
             except Exception:
                 result = False
-                # Remove token file. Probably corrupt or invalid.
-                if os.path.exists(self.file_path):
-                    os.remove(self.file_path)
-
+                # A temporary failure while restoring playback must not delete the saved login.
                 print(
                     "Either there is something wrong with your credentials / account or some server problems on TIDALs "
                     "side. Anyway... Try to login again by re-starting this app."
@@ -182,65 +156,6 @@ class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
         with contextlib.suppress(OSError, NotImplementedError):
             os.chmod(self.file_path, 0o600)
 
-    def switch_to_atmos_session(self) -> bool:
-        """
-        Switches the shared session to Dolby Atmos credentials.
-        Only re-authenticates if not already in Atmos mode.
-
-        Returns:
-            bool: True if successful or already in Atmos mode, False otherwise.
-        """
-        # If we are already in Atmos mode, do nothing.
-        if self.is_atmos_session:
-            return True
-
-        print("Switching session context to Dolby Atmos...")
-        self.session.config.client_id = ATMOS_CLIENT_ID
-        self.session.config.client_secret = ATMOS_CLIENT_SECRET
-        self.session.audio_quality = ATMOS_REQUEST_QUALITY
-
-        # Re-login with new credentials
-        if not self.login_token(do_pkce=self.is_pkce):
-            print("Warning: Atmos session authentication failed.")
-            # Try to switch back to normal to be safe
-            self.restore_normal_session(force=True)
-            return False
-
-        self.is_atmos_session = True  # Set the flag
-        print("Session is now in Atmos mode.")
-        return True
-
-    def restore_normal_session(self, force: bool = False) -> bool:
-        """
-        Restores the shared session to the original user credentials.
-        Only re-authenticates if not already in Normal mode.
-
-        Args:
-            force: If True, forces restoration even if already in Normal mode.
-
-        Returns:
-            bool: True if successful or already in Normal mode, False otherwise.
-        """
-        # If we are already in Normal mode (and not forced), do nothing.
-        if not self.is_atmos_session and not force:
-            return True
-
-        print("Restoring session context to Normal...")
-        self.session.config.client_id = self.original_client_id
-        self.session.config.client_secret = self.original_client_secret
-
-        # Explicitly restore audio quality to user's configured setting
-        self.session.audio_quality = Quality(self.settings.data.quality_audio)
-
-        # Re-login with original credentials
-        if not self.login_token(do_pkce=self.is_pkce):
-            print("Warning: Restoring the original session context failed. Please restart the application.")
-            return False
-
-        self.is_atmos_session = False  # Set the flag
-        print("Session is now in Normal mode.")
-        return True
-
     def login(self, fn_print: Callable) -> bool:
         is_token = self.login_token()
         result = False
@@ -252,10 +167,7 @@ class Tidal(BaseConfig[ModelToken], metaclass=SingletonMeta):
         elif not is_token:
             fn_print("You either do not have a token or your token is invalid.")
             fn_print("No worries, we will handle this...")
-            # Login method: Device linking
             self.session.login_oauth_simple(fn_print)
-            # Login method: PKCE authorization (was necessary for HI_RES_LOSSLESS streaming earlier)
-            # self.session.login_pkce(fn_print)
 
             is_login = self.login_finalize()
 

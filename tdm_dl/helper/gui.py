@@ -210,12 +210,10 @@ class HumanProxyModel(QtCore.QSortFilterProxyModel):
         source_index = model.index(source_row, 0, source_parent)
         result: list[bool] = []
 
-        # Show top level children
         for child_row in range(model.rowCount(source_index)):
             if self.filterAcceptsRow(child_row, source_index):
                 return True
 
-        # Filter for actual needle
         for i, text in self.filters:
             if 0 <= i < self.columnCount():
                 ix = self.sourceModel().index(source_row, i, source_parent)
@@ -224,7 +222,6 @@ class HumanProxyModel(QtCore.QSortFilterProxyModel):
                 # Append results to list to enable an AND operator for filtering.
                 result.append(bool(re.search(rf"{text}", data, re.MULTILINE | re.IGNORECASE)) if data else False)
 
-        # If no filter set, just set the result to True.
         if not result:
             result.append(True)
 

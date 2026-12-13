@@ -15,8 +15,10 @@ import random
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from concurrent import futures
 from threading import Event
+from typing import Any
 from uuid import uuid4
 
 import m3u8
@@ -28,10 +30,9 @@ from requests.exceptions import HTTPError
 from rich.progress import Progress, TaskID
 from tidalapi.album import Album
 from tidalapi.artist import Artist
-from tidalapi.exceptions import TooManyRequests
+from tidalapi.exceptions import ObjectNotFound, TooManyRequests
 from tidalapi.media import (
     AudioExtensions,
-    AudioMode,
     Codec,
     Quality,
     Stream,
@@ -60,7 +61,10 @@ from tdm_dl.constants import (
     MediaType,
     MetadataTargetUPC,
     QualityVideo,
+    QueueDownloadStatus,
 )
+from tdm_dl.desktop.downloads import DownloadJournal
+from tdm_dl.helper import atmos
 from tdm_dl.helper.camelot import format_initial_key
 from tdm_dl.helper.decryption import decrypt_file, decrypt_security_token
 from tdm_dl.helper.exceptions import MediaMissing
@@ -83,6 +87,13 @@ from tdm_dl.helper.wrapper import LoggerWrapped
 from tdm_dl.metadata import Metadata
 from tdm_dl.model.downloader import DownloadSegmentResult, TrackStreamInfo
 from tdm_dl.model.gui_data import ProgressBars
+
+
+def _retry_adapter(policy: Retry) -> HTTPAdapter:
+    """Apply a full retry policy even when Requests type hints accept only an integer."""
+    adapter = HTTPAdapter()
+    adapter.max_retries = policy
+    return adapter
 
 
 # TODO: Set appropriate client string and use it for video download.
@@ -109,7 +120,7 @@ class RequestsClient:
 
         with requests.Session() as session:
             retry: Retry = Retry(total=3, backoff_factor=0.5, status_forcelist=(429, 502, 503, 504))
-            session.mount("https://", HTTPAdapter(max_retries=retry))
+            session.mount("https://", _retry_adapter(retry))
             with session.get(uri, timeout=timeout, headers=headers, verify=verify_ssl) as response:
                 response.raise_for_status()
                 return response.text, response.url
@@ -124,6 +135,7 @@ class Download:
     session: Session
     skip_existing: bool = False
     fn_logger: logging.Logger | LoggerWrapped
+    journal: DownloadJournal | None = None
     progress_gui: ProgressBars | None
     progress: Progress
     progress_overall: Progress | None
@@ -147,8 +159,6 @@ class Download:
         Args:
             tidal_obj (Tidal): TIDAL configuration object. Required for:
                 - session: Main TIDAL API session
-                - switch_to_atmos_session(): Dolby Atmos credential switching
-                - restore_normal_session(): Restore original session credentials
             path_base (str): Base path for downloads.
             fn_logger (Callable): Logger function or object.
             skip_existing (bool, optional): Whether to skip existing files. Defaults to False.
@@ -198,10 +208,9 @@ class Download:
         Returns:
             list[str]: List of URLs for the media segments.
         """
-        # Get urls for media.
         if isinstance(media, Track):
             return stream_manifest.get_urls() if stream_manifest is not None else []
-        elif isinstance(media, Video):
+        if isinstance(media, Video):
             try:
                 video_url: str = media.get_url()
                 if not video_url:
@@ -240,14 +249,12 @@ class Download:
         progress_total: int | float | None = None
         block_size: int | None = None
 
-        # Compute total iterations for progress
         if urls_count > 1:
             progress_total = urls_count
             block_size: int | None = None
         elif urls_count == 1:
             r = None
             try:
-                # Get file size and compute progress steps
                 r = requests.head(urls[0], timeout=REQUESTS_TIMEOUT_SEC)
                 r.raise_for_status()
 
@@ -260,7 +267,6 @@ class Download:
         else:
             raise ValueError
 
-        # Create progress Task
         p_task: TaskID = self.progress.add_task(
             f"[blue]Item '{media_name[:30]}'",
             total=progress_total,
@@ -293,26 +299,24 @@ class Download:
         result_segments: bool = True
         dl_segment_results: list[DownloadSegmentResult] = []
 
-        # Download segments until progress is finished.
         # TODO: Compute download speed (https://github.com/Textualize/rich/blob/master/examples/downloader.py)
         while not self.progress.tasks[p_task].finished:
             with futures.ThreadPoolExecutor(
                 max_workers=self.settings.data.downloads_simultaneous_per_track_max
             ) as executor:
-                # Dispatch all download tasks to worker threads
                 l_futures: list[futures.Future] = [
                     executor.submit(self._download_segment, url, path_base, block_size, p_task, progress_to_stdout)
                     for url in urls
                 ]
 
-                # Report results as they become available
                 for future in futures.as_completed(l_futures):
-                    # Retrieve result
                     result_dl_segment: DownloadSegmentResult = future.result()
+                    if self.journal and str(result_dl_segment.error) == "Connection interrupted":
+                        self.journal.local.error = "Connection interrupted"
+                        result_segments = False
 
                     dl_segment_results.append(result_dl_segment)
 
-                    # Check for a link that was skipped
                     if not result_dl_segment.result and (result_dl_segment.url is not urls[-1]):
                         # Sometimes it happens, if a track is very short (< 8 seconds or so), that the last URL in `urls` is
                         # invalid (HTTP Error 500) and not necessary. File won't be corrupt.
@@ -320,11 +324,9 @@ class Download:
                         # mark the whole thing as corrupt.
                         result_segments = False
 
-                        self.fn_logger.error("Something went wrong while downloading. File is corrupt!")
+                        self.fn_logger.error("Download failed. File is corrupt!")
 
-                    # If app is terminated (CTRL+C) or item stopped
                     if self.event_abort.is_set() or (event_stop and event_stop.is_set()):
-                        # Cancel all not yet started tasks
                         for f in l_futures:
                             f.cancel()
 
@@ -355,15 +357,13 @@ class Download:
         tmp_path_file_decrypted: pathlib.Path = path_file
         result_merge: bool = False
 
-        # Only if no error happened while downloading.
         if result_segments:
-            # Bring list into right order, so segments can be easily merged.
             dl_segment_results.sort(key=lambda x: x.id_segment)
 
             result_merge = self._segments_merge(path_file, dl_segment_results)
 
             if not result_merge:
-                self.fn_logger.error(f"Something went wrong while writing to {media.name}. File is corrupt!")
+                self.fn_logger.error(f"Failed to write {media.name}. File is corrupt!")
             elif isinstance(media, Track) and stream_manifest is not None and stream_manifest.is_encrypted:
                 if not stream_manifest.encryption_key:
                     self.fn_logger.error("Encrypted track has no encryption key")
@@ -400,19 +400,30 @@ class Download:
         except Exception:
             return False, path_file
 
-        # Set the correct progress output channel.
         if self.progress_gui is None:
             progress_to_stdout: bool = True
         else:
             progress_to_stdout: bool = False
-            # Send signal to GUI with media name
             self.progress_gui.item_name.emit(media_name[:30])
 
         try:
             p_task, _progress_total, block_size = self._setup_progress(media_name, urls, progress_to_stdout)
+        except (requests.ConnectionError, requests.Timeout):
+            if self.journal:
+                self.journal.local.error = "Connection interrupted"
+            return False, path_file
         except Exception:
             return False, path_file
 
+        if self.journal and block_size and _progress_total:
+            required = int(_progress_total * block_size)
+            with self.journal.lock:
+                self.journal.expected += required
+            if shutil.disk_usage(path_file.parent).free < required * 2 + 32 * 1024**2 or (
+                shutil.disk_usage(pathlib.Path(self.path_base).expanduser()).free < required + 32 * 1024**2
+            ):
+                self.journal.local.error = "Insufficient disk space"
+                return False, path_file
         result_segments, dl_segment_results = self._download_segments(
             urls, path_file.parent, block_size, p_task, progress_to_stdout, event_stop
         )
@@ -437,7 +448,6 @@ class Download:
             return False
         result: bool = True
 
-        # Copy the content of all segments into one file.
         try:
             with path_file.open("wb") as f_target:
                 for index, dl_segment_result in enumerate(dl_segment_results):
@@ -449,7 +459,6 @@ class Download:
                         while segment := f_segment.read(CHUNK_SIZE):
                             f_target.write(segment)
 
-                    # Delete segment from HDD
                     dl_segment_result.path_segment.unlink()
 
         except OSError:
@@ -475,26 +484,27 @@ class Download:
         """
         result: bool = False
         path_segment: pathlib.Path = path_base / url_to_filename(url)
-        # Calculate the segment ID based on the file name within the URL.
         filename_stem: str = str(path_segment.stem).split("_")[-1]
         # CAUTION: This is a workaround, so BTS (LOW quality) track will work. They usually have only ONE link.
         id_segment: int = int(filename_stem) if filename_stem.isdecimal() else 0
         error: HTTPError | None = None
 
-        # If app is terminated (CTRL+C)
         if self.event_abort.is_set():
             return DownloadSegmentResult(
                 result=False, url=url, path_segment=path_segment, id_segment=id_segment, error=error
             )
 
-        if not self.event_run.is_set():
-            self.event_run.wait()
+        while not self.event_run.wait(0.25):
+            if self.event_abort.is_set():
+                return DownloadSegmentResult(
+                    result=False, url=url, path_segment=path_segment, id_segment=id_segment, error=error
+                )
 
         # Retry download on failed segments, with an exponential delay between retries
         with requests.Session() as s:
-            retries = Retry(total=5, backoff_factor=1)  # , status_forcelist=[ 502, 503, 504 ])
+            retries = Retry(total=5, backoff_factor=1)
 
-            s.mount("https://", HTTPAdapter(max_retries=retries))
+            s.mount("https://", _retry_adapter(retries))
 
             try:
                 # Create the request object with stream=True, so the content won't be loaded into memory at once.
@@ -506,10 +516,14 @@ class Download:
                 with path_segment.open("wb") as f:
                     for data in r.iter_content(chunk_size=block_size):
                         f.write(data)
-                        # Advance progress bar.
+                        if self.journal:
+                            self.journal.advance(len(data))
                         self.progress.advance(p_task)
 
                 result = True
+            except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError):
+                error = HTTPError("Connection interrupted")
+                self.progress.advance(p_task)
             except Exception:
                 self.progress.advance(p_task)
 
@@ -556,6 +570,12 @@ class Download:
 
         return result
 
+    def queue_item(self, **kwargs: Any) -> tuple[bool, pathlib.Path | str]:
+        """Use the desktop journal when connected to an account."""
+        if self.journal:
+            return self.journal.download(self, **kwargs)
+        return self.item(**kwargs)
+
     def item(
         self,
         file_template: str,
@@ -590,35 +610,36 @@ class Download:
         Returns:
             tuple[bool, pathlib.Path | str]: (Downloaded, path to file)
         """
-        # Check for stop signal before doing anything
         if self.event_abort.is_set() or (event_stop and event_stop.is_set()):
             return False, ""
 
-        # Step 1: Validate and prepare media
         validated_media = self._validate_and_prepare_media(media, media_id, media_type, video_download)
         if validated_media is None or not isinstance(validated_media, Track | Video):
             return False, ""
 
+        if isinstance(media, Track) and self._want_atmos(media) and not atmos.available(validated_media):
+            self._atmos_failure(atmos.UNAVAILABLE)
+            return False, ""
         media = validated_media
 
-        # Check for stop signal
         if self.event_abort.is_set() or (event_stop and event_stop.is_set()):
             return False, ""
 
-        # Step 2: Create file paths and determine skip logic
         path_media_dst, file_extension_dummy, skip_file, skip_download = self._prepare_file_paths_and_skip_logic(
             media, file_template, quality_audio, list_position, list_total
         )
 
+        if skip_file and not self._verify_output(media, path_media_dst):
+            return False, ""
         if skip_file:
+            if self.journal:
+                self.journal.local.skipped = True
             self.fn_logger.debug(f"Download skipped, since file exists: '{path_media_dst}'")
 
             return True, path_media_dst
 
-        # Step 3: Handle quality settings
         quality_audio_old, quality_video_old = self._adjust_quality_settings(quality_audio, quality_video)
 
-        # Step 4: Download and process media
         download_success = self._download_and_process_media(
             media,
             path_media_dst,
@@ -628,7 +649,6 @@ class Download:
             event_stop,
         )
 
-        # Step 5: Post-processing
         self._perform_post_processing(
             media,
             path_media_dst,
@@ -666,25 +686,17 @@ class Download:
                 # If no media instance is provided, we need to create the media instance.
                 # Throws `tidalapi.exceptions.ObjectNotFound` if item is not available anymore.
                 media = instantiate_media(self.session, media_type, media_id)
-            elif isinstance(media, Track | Video):
-                # Check if media is available not deactivated / removed from TIDAL.
-                if not media.allow_streaming:
-                    self.fn_logger.info(
-                        f"This item is not available for listening anymore on TIDAL. Skipping: {name_builder_item(media)}"
-                    )
-                    return None
-                elif isinstance(media, Track):
-                    # Re-create media instance with full album information
-                    media = self.session.track(str(media.id), with_album=True)
-            elif isinstance(media, Album):
-                # Check if media is available not deactivated / removed from TIDAL.
-                if not media.allow_streaming:
-                    self.fn_logger.info(
-                        f"This item is not available for listening anymore on TIDAL. Skipping: {name_builder_title(media)}"
-                    )
-                    return None
+            elif isinstance(media, Track | Video | Album) and not media.allow_streaming:
+                self.fn_logger.info(f"Unavailable on TIDAL: {name_builder_title(media)}")
+                return None
+            elif isinstance(media, Track):
+                media = self.session.track(str(media.id), with_album=True)
             elif not media:
                 self._raise_media_missing()
+        except (requests.ConnectionError, requests.Timeout):
+            if self.journal:
+                self.journal.local.error = "Connection interrupted"
+            return None
         except (MediaMissing, Exception):
             return None
 
@@ -724,7 +736,6 @@ class Download:
         Returns:
             tuple[pathlib.Path, str, bool, bool]: (path_media_dst, file_extension_dummy, skip_file, skip_download)
         """
-        # Create file name and path
         metadata_tags = [] if isinstance(media, Video) else (media.media_metadata_tags or [])
         quality_for_extension = quality_audio if quality_audio is not None else Quality.high_lossless
 
@@ -748,11 +759,13 @@ class Download:
             use_primary_album_artist=self.settings.data.use_primary_album_artist,
         )
 
+        if isinstance(media, Track) and self._want_atmos(media):
+            file_name_relative += atmos.SUFFIX
+            file_extension_dummy = AudioExtensions.M4A
         path_media_dst: pathlib.Path = (
             pathlib.Path(self.path_base).expanduser() / (file_name_relative + file_extension_dummy)
         ).absolute()
 
-        # Sanitize final path_file to fit into OS boundaries.
         path_media_dst = pathlib.Path(path_file_sanitize(path_media_dst, adapt=True))
 
         # Compute if and how downloads need to be skipped.
@@ -761,8 +774,7 @@ class Download:
         if self.skip_existing:
             skip_file: bool = check_file_exists(path_media_dst, extension_ignore=False)
 
-            if self.settings.data.symlink_to_track and not isinstance(media, Video):
-                # Compute symlink tracks path, sanitize and check if file exists
+            if self.settings.data.symlink_to_track and not isinstance(media, Video) and not self._want_atmos(media):
                 file_name_track_dir_relative: str = format_path_media(
                     self.settings.data.format_track,
                     media,
@@ -836,10 +848,11 @@ class Download:
         if skip_download:
             return True
 
-        # Get stream information and final file extension
         stream_manifest, file_extension, do_flac_extract, media_stream = self._get_stream_info(media)
 
         if stream_manifest is None and isinstance(media, Track):
+            if self.journal and getattr(self.journal.local, "error", "") == "Transfer failed":
+                self.journal.local.error = "Stream unavailable"
             return False
 
         if isinstance(media, Track) and self._use_alac(media):
@@ -848,14 +861,12 @@ class Download:
                 return False
             file_extension = AudioExtensions.M4A
 
-        # Update path if extension changed
         if path_media_dst.suffix != file_extension:
             path_media_dst = path_media_dst.with_suffix(file_extension)
             path_media_dst = pathlib.Path(path_file_sanitize(path_media_dst, adapt=True))
 
         os.makedirs(path_media_dst.parent, exist_ok=True)
 
-        # Perform actual download
         return self._perform_actual_download(
             media,
             path_media_dst,
@@ -880,28 +891,7 @@ class Download:
         do_flac_extract: bool = False
         file_extension: str = ""
 
-        # CRITICAL: This lock is intentionally broad and serializes all
-        # stream-fetching (Phase 1) to prevent a critical race condition.
-        #
-        # THE PROBLEM:
-        # The single, shared session (self.tidal.session) must change its
-        # credentials to switch between Atmos and Hi-Res/Normal streams.
-        #
-        # THE RACE CONDITION IT FIXES:
-        # If this lock is released *before* get_stream() is called,
-        # another thread could change the session (e.g., back to "Normal")
-        # right after this thread switched it to "Atmos". This would
-        # cause this thread to call get_stream() with the wrong credentials,
-        # resulting in the API returning AAC 320 instead of Atmos.
-        #
-        # THE TRADEOFF:
-        # This creates a "tollbooth" bottleneck, serializing the get_stream()
-        # calls. However, the *actual* segment downloads (Phase 2)
-        # still run in parallel, governed by `downloads_concurrent_max`.
-        #
-        # DO NOT "OPTIMIZE" THIS by making the lock more granular.
-        # Correctness > Performance.
-
+        # Serialize stream resolution, leaving segment transfers parallel.
         with self.tidal.stream_lock:
             try:
                 if isinstance(media, Track):
@@ -916,11 +906,6 @@ class Download:
                     media_stream = track_info.media_stream
 
                 elif isinstance(media, Video):
-                    # Videos always require the normal session
-                    if not self.tidal.restore_normal_session():
-                        self.fn_logger.error(f"Failed to restore normal session for video: {media.id}")
-                        return None, "", False, None
-
                     file_extension = AudioExtensions.MP4 if self.settings.data.video_convert_mp4 else VideoExtensions.TS
 
                     stream_manifest = None
@@ -931,7 +916,13 @@ class Download:
                     self.fn_logger.error(f"Unknown media type for stream info: {type(media)}")
                     return None, "", False, None
 
+            except (requests.ConnectionError, requests.Timeout):
+                if self.journal:
+                    self.journal.local.error = "Connection interrupted"
+                return None, "", False, None
             except TooManyRequests:
+                if self.journal:
+                    self.journal.local.error = "Rate limited"
                 self.fn_logger.exception(
                     f"Too many requests against TIDAL backend. Skipping '{name_builder_item(media)}'. "
                     f"Consider to activate delay between downloads."
@@ -939,42 +930,43 @@ class Download:
                 return None, "", False, None
 
             except Exception:
-                self.fn_logger.exception(f"Something went wrong. Skipping '{name_builder_item(media)}'.")
+                self.fn_logger.exception(f"Stream lookup failed. Skipping '{name_builder_item(media)}'.")
                 return None, "", False, None
 
         return stream_manifest, file_extension, do_flac_extract, media_stream
 
+    def _atmos_stream(self, media: Track) -> Stream:
+        """Request immersive playback using the signed-in session without changing its identity."""
+        params = {
+            "playbackmode": "STREAM",
+            "assetpresentation": "FULL",
+            "audioquality": str(self.settings.data.quality_audio),
+            "audioMode": "DOLBY_ATMOS",
+        }
+        response = self.session.request.request("GET", f"tracks/{int(media.id)}/playbackinfopostpaywall", params)
+        return Stream().parse(response.json())
+
     def _get_track_stream_info(self, media: Track) -> TrackStreamInfo:
         """
-        Gets stream info for a Track, handling Atmos/Normal session switching.
-
-        Args:
-            media: The track to get stream information for.
-
-        Returns:
-            TrackStreamInfo: Container with stream manifest, file extension,
-                            FLAC extraction flag, and media stream object.
-                            Returns TrackStreamInfo with None/empty values if fails.
+        Resolve the stream and validate an Atmos request before any file transfer.
         """
-        want_atmos = (
-            self.settings.data.download_dolby_atmos
-            and hasattr(media, "audio_modes")
-            and AudioMode.dolby_atmos in (media.audio_modes or [])
-        )
-
+        want_atmos = self._want_atmos(media)
         if want_atmos:
-            if not self.tidal.switch_to_atmos_session():
-                self.fn_logger.error(f"Failed to switch to Atmos session for track: {media.id}")
+            try:
+                media_stream = self._atmos_stream(media)
+            except ObjectNotFound:
+                self._atmos_failure("Atmos track not found")
                 return TrackStreamInfo(None, "", False, None)
         else:
-            if not self.tidal.restore_normal_session():
-                self.fn_logger.error(f"Failed to restore normal session for track: {media.id}")
-                return TrackStreamInfo(None, "", False, None)
-
-        media_stream = self.session.track(str(media.id)).get_stream() if want_atmos else media.get_stream()
+            media_stream = media.get_stream()
 
         stream_manifest = media_stream.get_stream_manifest()
-        file_extension = stream_manifest.file_extension or ""
+        if want_atmos and not atmos.compatible(media_stream, stream_manifest):
+            self._atmos_failure(
+                "Stereo stream received" if getattr(media_stream, "audio_mode", None) == "STEREO" else atmos.UNAVAILABLE
+            )
+            return TrackStreamInfo(None, "", False, None)
+        file_extension = AudioExtensions.M4A if want_atmos else stream_manifest.file_extension or ""
         requires_flac_extraction = False
 
         if self.settings.data.extract_flac and (
@@ -1014,12 +1006,10 @@ class Download:
         Returns:
             bool: Whether download was successful.
         """
-        # Create a temp directory and file.
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_path_dir:
             tmp_path_file: pathlib.Path = pathlib.Path(tmp_path_dir) / str(uuid4())
             tmp_path_file.touch()
 
-            # Download media.
             result_download, tmp_path_file = self._download(
                 media=media,
                 stream_manifest=stream_manifest,
@@ -1030,11 +1020,9 @@ class Download:
             if not result_download:
                 return False
 
-            # Convert video from TS to MP4
             if isinstance(media, Video) and self.settings.data.video_convert_mp4:
                 tmp_path_file = self._video_convert(tmp_path_file)
 
-            # Extract FLAC from MP4 container using ffmpeg
             if isinstance(media, Track) and self.settings.data.extract_flac and do_flac_extract:
                 tmp_path_file = self._extract_flac(tmp_path_file)
 
@@ -1042,16 +1030,21 @@ class Download:
                 try:
                     tmp_path_file = self._convert_alac(tmp_path_file)
                 except (FFmpegError, OSError):
+                    if self.journal:
+                        self.journal.local.error = "Conversion failed"
                     self.fn_logger.exception(f"Apple Lossless conversion failed for track {media.id}.")
                     return False
 
-            # Handle metadata, lyrics, and cover
             self._handle_metadata_and_extras(media, tmp_path_file, path_media_dst, is_parent_album, media_stream)
+
+            if not self._verify_output(media, tmp_path_file):
+                return False
 
             self.fn_logger.info(f"Downloaded item '{name_builder_item(media)}'.")
 
-            # Move final file to the configured destination directory.
             shutil.move(tmp_path_file, path_media_dst)
+            if self.journal:
+                self.journal.local.path = path_media_dst
 
             return True
 
@@ -1078,17 +1071,14 @@ class Download:
         tmp_path_lyrics: pathlib.Path | None = None
         tmp_path_cover: pathlib.Path | None = None
 
-        # Write metadata to file.
         if media_stream:
             _result_metadata, tmp_path_lyrics, tmp_path_cover = self.metadata_write(
                 media, tmp_path_file, is_parent_album, media_stream
             )
 
-        # Move lyrics file
         if self.settings.data.lyrics_file and tmp_path_lyrics:
             self._move_lyrics(tmp_path_lyrics, path_media_dst)
 
-        # Move cover file
         if self.settings.data.cover_album_file and tmp_path_cover:
             self._move_cover(tmp_path_cover, path_media_dst)
 
@@ -1118,8 +1108,7 @@ class Download:
             event_stop (Event | None, optional): Event to stop the download. Defaults to None.
         """
         # If files needs to be symlinked, do postprocessing here.
-        if self.settings.data.symlink_to_track and not isinstance(media, Video):
-            # Determine file extension for symlink
+        if self.settings.data.symlink_to_track and not isinstance(media, Video) and not self._want_atmos(media):
             file_extension = path_media_dst.suffix
             self.media_move_and_symlink(media, path_media_dst, file_extension)
 
@@ -1130,7 +1119,6 @@ class Download:
         if quality_video_old is not None:
             self.adjust_quality_video(quality_video_old)
 
-        # Apply download delay if needed
         if download_delay and not skip_file:
             time_sleep: float = round(
                 random.SystemRandom().uniform(
@@ -1243,7 +1231,6 @@ class Download:
 
         # Check if the file was downloaded
         if path_file_source and path_file_source.is_file():
-            # Move it.
             shutil.move(path_file_source, path_file_destination)
 
             result = True
@@ -1262,7 +1249,6 @@ class Download:
         Returns:
             bool: True if moved, False otherwise.
         """
-        # Build tmp lyrics filename
         path_file_lyrics: pathlib.Path = file_media_dst.with_suffix(EXTENSION_LYRICS)
         result: bool = self._move_file(path_lyrics, path_file_lyrics)
 
@@ -1278,7 +1264,6 @@ class Download:
         Returns:
             bool: True if moved, False otherwise.
         """
-        # Build tmp lyrics filename
         path_file_cover: pathlib.Path = file_media_dst.parent / COVER_NAME
         result: bool = self._move_file(path_cover, path_file_cover)
 
@@ -1393,7 +1378,6 @@ class Download:
         cover_data: bytes | None = None
 
         if self.settings.data.lyrics_embed or self.settings.data.lyrics_file:
-            # Try to retrieve lyrics.
             try:
                 lyrics_obj = track.lyrics()
 
@@ -1483,6 +1467,10 @@ class Download:
         quality_audio: Quality | None = None,
         quality_video: QualityVideo | None = None,
         event_stop: Event | None = None,
+        report_collection: Callable[[list[Track | Video]], None] | None = None,
+        report_item: Callable[[int, QueueDownloadStatus], None] | None = None,
+        retry_positions: frozenset[int] | None = None,
+        original_items: list[Track | Video] | None = None,
     ) -> None:
         """Download all items in an album, playlist, or mix.
 
@@ -1497,29 +1485,42 @@ class Download:
             quality_video (QualityVideo | None, optional): Video quality. Defaults to None.
             event_stop (Event | None, optional): Event to stop the download. Defaults to None.
         """
-        # Validate and prepare media collection
         validated_media = self._validate_and_prepare_media(media, media_id, media_type, video_download)
         if validated_media is None or not isinstance(validated_media, Album | Playlist | UserPlaylist | Mix):
             return
 
         media = validated_media
 
-        # Set up download context
-        download_context = self._setup_collection_download_context(media, file_template, video_download)
+        download_context = self._setup_collection_download_context(media, file_template, video_download, original_items)
         file_name_relative, list_media_name, list_media_name_short, items, progress_stdout = download_context
 
-        # Set up progress tracking
+        missing = getattr(media, "tdm_missing_ids", None)
+        if isinstance(missing, list) and retry_positions is None:
+            wanted = set(missing)
+            retry_positions = frozenset(
+                i for i, track in enumerate(items) if isinstance(track, Track) and str(track.id) in wanted
+            )
+            if not retry_positions:
+                message = "Collection changed"
+                raise ValueError(message)
+        if report_collection is not None:
+            report_collection(items)
+            if isinstance(missing, list) and report_item and retry_positions is not None and original_items is None:
+                for position in range(len(items)):
+                    if position not in retry_positions:
+                        report_item(position, QueueDownloadStatus.Skipped)
+
         progress: Progress = self.progress_overall if self.progress_overall else self.progress
         progress_task: TaskID = progress.add_task(
-            f"[green]List '{list_media_name_short}'", total=len(items), visible=progress_stdout
+            f"[green]List '{list_media_name_short}'",
+            total=len(items) if retry_positions is None else len(retry_positions),
+            visible=progress_stdout,
         )
 
-        # Download configuration
         is_album: bool = isinstance(media, Album)
         sort_by_track_num: bool = bool("album_track_num" in file_name_relative or "list_pos" in file_name_relative)
         list_total: int = len(items)
 
-        # Execute downloads
         result_dirs: list[pathlib.Path] = self._execute_collection_downloads(
             items,
             file_name_relative,
@@ -1532,9 +1533,10 @@ class Download:
             progress_task,
             progress_stdout,
             event_stop,
+            report_item,
+            retry_positions,
         )
 
-        # Create playlist file if requested
         if self.settings.data.playlist_create:
             self.playlist_populate(set(result_dirs), list_media_name, is_album, sort_by_track_num)
 
@@ -1545,6 +1547,7 @@ class Download:
         media: Album | Playlist | UserPlaylist | Mix,
         file_template: str,
         video_download: bool,
+        original_items: list[Track | Video] | None = None,
     ) -> tuple[str, str, str, list, bool]:
         """Set up download context for media collection.
 
@@ -1556,7 +1559,6 @@ class Download:
         Returns:
             tuple[str, str, str, list, bool]: (file_name_relative, list_media_name, list_media_name_short, items, progress_stdout)
         """
-        # Create file name and path
         file_name_relative: str = format_path_media(
             file_template,
             media,
@@ -1565,14 +1567,13 @@ class Download:
             use_primary_album_artist=self.settings.data.use_primary_album_artist,
         )
 
-        # Get the name of the list and check, if videos should be included.
         list_media_name: str = name_builder_title(media)
         list_media_name_short: str = list_media_name[:30]
 
-        # Get all items of the list.
-        items = items_results_all(media, videos_include=video_download)
+        items = (
+            original_items if original_items is not None else items_results_all(media, videos_include=video_download)
+        )
 
-        # Determine where to redirect the progress information.
         if self.progress_gui is None:
             progress_stdout: bool = True
         else:
@@ -1595,6 +1596,8 @@ class Download:
         progress_task: TaskID,
         progress_stdout: bool,
         event_stop: Event | None = None,
+        report_item: Callable[[int, QueueDownloadStatus], None] | None = None,
+        retry_positions: frozenset[int] | None = None,
     ) -> list[pathlib.Path]:
         """Execute downloads for all items in the collection.
 
@@ -1616,9 +1619,10 @@ class Download:
         """
         result_dirs: list[pathlib.Path] = []
 
-        # Check if items list is empty
+        if retry_positions is not None:
+            progress.update(progress_task, total=sum(position < len(items) for position in retry_positions))
+
         if not items:
-            # Mark progress as complete for empty lists
             progress.update(progress_task, completed=progress.tasks[progress_task].total)
 
             if not progress_stdout and self.progress_gui:
@@ -1626,34 +1630,42 @@ class Download:
 
             return result_dirs
 
-        # Iterate through list items
-        while not progress.finished:
-            with futures.ThreadPoolExecutor(max_workers=self.settings.data.downloads_concurrent_max) as executor:
-                # Dispatch all download tasks to worker threads
-                download_futures: list[futures.Future] = [
-                    executor.submit(
-                        self.item,
-                        media=item_media,
-                        file_template=file_name_relative,
-                        quality_audio=quality_audio,
-                        quality_video=quality_video,
-                        download_delay=download_delay,
-                        is_parent_album=is_album,
-                        list_position=count + 1,
-                        list_total=list_total,
-                        event_stop=event_stop,
-                    )
-                    for count, item_media in enumerate(items)
-                ]
+        def download_item(position: int, item_media: Track | Video) -> tuple[bool, pathlib.Path | str]:
+            if report_item is not None:
+                report_item(position, QueueDownloadStatus.Downloading)
+            try:
+                saved, path = self.queue_item(
+                    media=item_media,
+                    file_template=file_name_relative,
+                    quality_audio=quality_audio,
+                    quality_video=quality_video,
+                    download_delay=download_delay,
+                    is_parent_album=is_album,
+                    list_position=position + 1,
+                    list_total=list_total,
+                    event_stop=event_stop,
+                )
+            except Exception:
+                if report_item is None:
+                    raise
+                self.fn_logger.exception(f"Collection item failed at position {position + 1}")
+                saved, path = False, ""
+            if report_item is not None:
+                status = (
+                    QueueDownloadStatus.Finished
+                    if saved
+                    else (QueueDownloadStatus.Skipped if path else QueueDownloadStatus.Failed)
+                )
+                report_item(position, status)
+            return saved, path
 
-                # Process download results
-                result_dirs = self._process_download_futures(download_futures, progress, progress_task, progress_stdout)
-
-                # Check for abort signal
-                if self.event_abort.is_set() or (event_stop and event_stop.is_set()):
-                    return result_dirs
-
-        return result_dirs
+        with futures.ThreadPoolExecutor(max_workers=self.settings.data.downloads_concurrent_max) as executor:
+            download_futures: list[futures.Future] = [
+                executor.submit(download_item, position, item_media)
+                for position, item_media in enumerate(items)
+                if retry_positions is None or position in retry_positions
+            ]
+            return self._process_download_futures(download_futures, progress, progress_task, progress_stdout)
 
     def _process_download_futures(
         self,
@@ -1675,23 +1687,18 @@ class Download:
         """
         result_dirs: list[pathlib.Path] = []
 
-        # Report results as they become available
         for future in futures.as_completed(futures_list):
-            # Retrieve result
             _status, result_path_file = future.result()
 
             if result_path_file:
                 result_dirs.append(result_path_file.parent)
 
-            # Advance progress bar.
             progress.advance(progress_task)
 
             if not progress_stdout and self.progress_gui is not None:
                 self.progress_gui.list_item.emit(progress.tasks[progress_task].percentage)
 
-            # If app is terminated (CTRL+C)
             if self.event_abort.is_set():
-                # Cancel all not yet started tasks
                 for f in futures_list:
                     f.cancel()
 
@@ -1717,13 +1724,11 @@ class Download:
 
         # For each dir, which contains tracks
         for dir_scoped in dirs_scoped:
-            # Sanitize final playlist name to fit into OS boundaries.
             path_playlist = dir_scoped / sanitize_filename(PLAYLIST_PREFIX + name_list + PLAYLIST_EXTENSION)
             path_playlist = pathlib.Path(path_file_sanitize(path_playlist, adapt=True))
 
             self.fn_logger.debug(f"Playlist: Creating {path_playlist}")
 
-            # Get all tracks in the directory
             path_tracks: list[pathlib.Path] = []
 
             for extension_audio in AudioExtensionsValid:
@@ -1738,7 +1743,6 @@ class Download:
                     key=lambda x: x.stat().st_birthtime if hasattr(x.stat(), "st_birthtime") else x.stat().st_ctime
                 )
 
-            # Write data to m3u file
             with path_playlist.open(mode="w", encoding="utf-8") as f:
                 for path_track in path_tracks:
                     # If it's a symlink write the relative file path to the actual track into the playlist file
@@ -1790,10 +1794,28 @@ class Download:
         Returns:
             bool: True for ALAC output, excluding requested Dolby Atmos tracks.
         """
-        want_atmos: bool = self.settings.data.download_dolby_atmos and AudioMode.dolby_atmos in (
-            getattr(media, "audio_modes", None) or []
-        )
-        return self.settings.data.audio_format == AudioFormat.ALAC and not want_atmos
+        return self.settings.data.audio_format == AudioFormat.ALAC and not self._want_atmos(media)
+
+    def _want_atmos(self, media: Track) -> bool:
+        """Keep non-Atmos recordings on their ordinary output path."""
+        return bool(self.settings.data.download_dolby_atmos and atmos.available(media))
+
+    def _verify_output(self, media: Track | Video, path: pathlib.Path) -> bool:
+        """Require Atmos both for existing files and before moving new output."""
+        if not isinstance(media, Track) or not self._want_atmos(media):
+            return True
+        if not atmos.verified(path, self.settings.data.path_binary_ffmpeg):
+            self._atmos_failure(atmos.UNVERIFIED)
+            return False
+        if self.journal:
+            self.journal.local.verified_atmos = True
+        return True
+
+    def _atmos_failure(self, reason: str) -> None:
+        """Report unsupported streams without silently accepting stereo."""
+        self.fn_logger.error(reason)
+        if self.journal:
+            self.journal.local.error = reason
 
     def _convert_alac(self, path_media_src: pathlib.Path) -> pathlib.Path:
         """Encode source audio as ALAC without changing its sample rate or channel layout.

@@ -6,12 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from tidalapi.artist import Role
 from tidalapi.media import Track
 from tidalapi.playlist import Playlist
 
 from tdm_dl.config import Tidal
 from tdm_dl.download import Download
-from tdm_dl.helper.path import format_str_media
+from tdm_dl.helper.path import format_path_media, format_str_media
 from tdm_dl.model.cfg import Settings, Token
 from tdm_dl.model.downloader import DownloadSegmentResult
 
@@ -60,6 +61,22 @@ def test_missing_album_does_not_break_other_track_placeholders() -> None:
     track.full_name = "Test track"
     assert format_str_media("track_title", track, 0, 0, 0) == "Test track"
     assert format_str_media("album_track_num", track, 0, 0, 0) == "2"
+
+
+@pytest.mark.parametrize(
+    ("album_explicit", "expected"), [(True, "Artist/Album (Explicit)/Track"), (False, "Artist/Album/Track")]
+)
+def test_album_explicit_template_works_for_single_track(album_explicit: bool, expected: str) -> None:
+    """Album-level explicit suffix resolves from a track's parent album."""
+    track = MagicMock(spec=Track)
+    track.album.name = "Album"
+    track.album.explicit = album_explicit
+    artist = MagicMock()
+    artist.name = "Artist"
+    artist.roles = [Role.main]
+    track.album.artists = [artist]
+    track.full_name = "Track"
+    assert format_path_media("{album_artist}/{album_title}{album_explicit}/{track_title}", track) == expected
 
 
 def test_settings_json_preserves_saved_fields() -> None:

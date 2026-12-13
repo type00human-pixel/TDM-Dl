@@ -19,7 +19,7 @@ Available for **Windows · macOS Intel · Apple Silicon** with **English / ไ�
 
 ## Download
 
-**Latest: 0.34.5** — project-wide Python compatibility fixes, safer handling of incomplete metadata, and download integrity checks.
+**Latest: 0.34.6** — persistent download queue, per-track retries, library checks and settings backup.
 
 | Your computer | Download |
 | --- | --- |

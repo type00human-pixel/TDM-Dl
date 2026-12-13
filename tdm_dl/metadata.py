@@ -100,36 +100,33 @@ class Metadata:
         self.m = media
 
     def _cover(self) -> bool:
-        result: bool = False
+        if not self.cover_data:
+            return False
 
-        if self.cover_data:
-            if isinstance(self.m, flac.FLAC):
-                flac_cover = flac.Picture()
-                flac_cover.type = id3.PictureType.COVER_FRONT
-                flac_cover.data = self.cover_data
-                flac_cover.mime = "image/jpeg"
+        if isinstance(self.m, flac.FLAC):
+            picture = flac.Picture()
+            picture.type = id3.PictureType.COVER_FRONT
+            picture.data = self.cover_data
+            picture.mime = "image/jpeg"
 
-                self.m.clear_pictures()
-                self.m.add_picture(flac_cover)
-            elif isinstance(self.m, mp3.MP3):
-                if self.m.tags is None:
-                    self.m.add_tags()
-                if self.m.tags is None:
-                    message = "Audio tags could not be initialized"
-                    raise ValueError(message)
-                self.m.tags.add(APIC(encoding=3, data=self.cover_data))
-            elif isinstance(self.m, mp4.MP4):
-                if self.m.tags is None:
-                    self.m.add_tags()
-                if self.m.tags is None:
-                    message = "Audio tags could not be initialized"
-                    raise ValueError(message)
-                cover_mp4 = mp4.MP4Cover(self.cover_data)
-                self.m.tags["covr"] = [cover_mp4]
+            self.m.clear_pictures()
+            self.m.add_picture(picture)
+        elif isinstance(self.m, mp3.MP3):
+            if self.m.tags is None:
+                self.m.add_tags()
+            if self.m.tags is None:
+                message = "Audio tags could not be initialized"
+                raise ValueError(message)
+            self.m.tags.add(APIC(encoding=3, data=self.cover_data))
+        elif isinstance(self.m, mp4.MP4):
+            if self.m.tags is None:
+                self.m.add_tags()
+            if self.m.tags is None:
+                message = "Audio tags could not be initialized"
+                raise ValueError(message)
+            self.m.tags["covr"] = [mp4.MP4Cover(self.cover_data)]
 
-            result = True
-
-        return result
+        return True
 
     def save(self):
         if self.m.tags is None:
@@ -234,7 +231,6 @@ class Metadata:
         tags["cprt"] = self.copy_right
         tags["trkn"] = [[self.tracknumber, self.totaltrack]]
         tags["disk"] = [[self.discnumber, self.totaldisc]]
-        # tags['\xa9gen'] = self.genre
         tags["\xa9day"] = self.date
         tags["\xa9wrt"] = self.composer
         tags["\xa9lyr"] = self.lyrics
@@ -258,6 +254,6 @@ class Metadata:
         if not isinstance(tags, (flac.VCFLACDict, id3.ID3, mp4.MP4Tags)):
             return
         # Collect keys to delete first to avoid RuntimeError during iteration
-        keys_to_delete = [key for key, value in tags.items() if value == "" or value == [""]]
-        for key in keys_to_delete:
+        empty_keys = [key for key, value in tags.items() if value == "" or value == [""]]
+        for key in empty_keys:
             del tags[key]

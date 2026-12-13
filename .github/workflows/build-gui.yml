@@ -99,12 +99,12 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Updated desktop release for Windows x64, macOS Intel and Apple Silicon.
 
-          - Resolved Python type diagnostics throughout the application without disabling checks.
-          - Improved handling of missing album metadata and artist details.
-          - Fixed Dolby Atmos mode detection and saved session expiry restoration.
-          - Hardened segment merging while preserving the short-track final-URL workaround.
-          - Added regression coverage for settings compatibility and download integrity.
-          - Validated locally with 171 tests and desktop startup checks.
+          - Restore the queue after restarting, inspect album tracks and retry failed downloads.
+          - Search download history, scan for renamed files and download missing tracks.
+          - Preview filenames, estimate storage needs and check audio integrity.
+          - Back up preferences without login credentials and review localized queue messages.
+          - A track marked Atmos may still return stereo. Atmos downloads are not guaranteed.
+          - Verified locally with 207 Python tests and three JavaScript suites.
 
           Python and FFmpeg are bundled. Extract the complete ZIP before opening.
           NOTES

@@ -35,12 +35,11 @@ def path_home() -> str:
     """
     if "XDG_CONFIG_HOME" in os.environ:
         return os.environ["XDG_CONFIG_HOME"]
-    elif "HOME" in os.environ:
+    if "HOME" in os.environ:
         return os.environ["HOME"]
-    elif "HOMEDRIVE" in os.environ and "HOMEPATH" in os.environ:
+    if "HOMEDRIVE" in os.environ and "HOMEPATH" in os.environ:
         return os.path.join(os.environ["HOMEDRIVE"], os.environ["HOMEPATH"])
-    else:
-        return os.path.abspath("./")
+    return os.path.abspath("./")
 
 
 def path_config_base() -> str:
@@ -168,7 +167,6 @@ def format_path_media(
     """
     result = fmt_template
 
-    # Search track format template for placeholder.
     regex = r"\{(.+?)\}"
     matches = re.finditer(regex, fmt_template, re.MULTILINE)
 
@@ -224,7 +222,6 @@ def format_str_media(
         str: The formatted string for the media attribute, or the original name if no formatter matches.
     """
     try:
-        # Try each formatter function in sequence
         for formatter in (
             _format_names,
             _format_numbers,
@@ -281,7 +278,7 @@ def _format_artist_names(
         # Otherwise use track artists as before
         if hasattr(media, "artists"):
             return name_builder_artist(media, delimiter=delimiter_artist)
-        elif hasattr(media, "artist"):
+        if hasattr(media, "artist"):
             return media.artist.name if media.artist else None
     elif name == "album_artist" and isinstance(media, Track | Album):
         return name_builder_album_artist(media, first_only=True)
@@ -305,14 +302,14 @@ def _format_titles(
     """
     if name == "track_title" and isinstance(media, Track | Video):
         return name_builder_title(media)
-    elif name == "mix_name" and isinstance(media, Mix):
+    if name == "mix_name" and isinstance(media, Mix):
         return media.title
-    elif name == "playlist_name" and isinstance(media, Playlist | UserPlaylist):
+    if name == "playlist_name" and isinstance(media, Playlist | UserPlaylist):
         return media.name
-    elif name == "album_title":
+    if name == "album_title":
         if isinstance(media, Album):
             return media.name
-        elif isinstance(media, Track) and media.album:
+        if isinstance(media, Track) and media.album:
             return media.album.name
     return None
 
@@ -341,7 +338,6 @@ def _format_names(
     Returns:
         str | None: The formatted name or None if the format string is not name-related.
     """
-    # First try artist name formats
     result = _format_artist_names(
         name,
         media,
@@ -352,7 +348,6 @@ def _format_names(
     if result is not None:
         return result
 
-    # Then try title formats
     return _format_titles(name, media)
 
 
@@ -384,9 +379,9 @@ def _format_numbers(
             media.track_num,
             (media.album.num_tracks or 1) if isinstance(media, Track) and media.album else 1,
         )
-    elif name == "album_num_tracks" and isinstance(media, Track | Video):
+    if name == "album_num_tracks" and isinstance(media, Track | Video):
         return str((media.album.num_tracks or 1) if isinstance(media, Track) and media.album else 1)
-    elif name == "list_pos" and isinstance(media, Track | Video):
+    if name == "list_pos" and isinstance(media, Track | Video):
         # TODO: Rename `album_track_num_pad_min` globally.
         return calculate_number_padding(album_track_num_pad_min, list_pos, list_total)
     return None
@@ -405,20 +400,17 @@ def _format_ids(
     Returns:
         str | None: The formatted ID or None if the format string is not ID-related.
     """
-    # Handle track and playlist IDs
     if (
         (name == "track_id" and isinstance(media, Track))
         or (name == "playlist_id" and isinstance(media, Playlist))
         or (name == "video_id" and isinstance(media, Video))
     ):
         return str(media.id)
-    # Handle album IDs
-    elif name == "album_id":
+    if name == "album_id":
         if isinstance(media, Album):
             return str(media.id)
-        elif isinstance(media, Track) and media.album:
+        if isinstance(media, Track) and media.album:
             return str(media.album.id)
-    # Handle ISRC
     elif name == "isrc" and isinstance(media, Track):
         return media.isrc
     elif name == "album_artist_id" and isinstance(media, Album):
@@ -441,24 +433,21 @@ def _format_durations(
     Returns:
         str | None: The formatted duration or None if the format string is not duration-related.
     """
-    # Format track durations
     if name == "track_duration_seconds" and isinstance(media, Track | Video):
         return str(media.duration)
-    elif name == "track_duration_minutes" and isinstance(media, Track | Video):
+    if name == "track_duration_minutes" and isinstance(media, Track | Video):
         m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
-    # Format album durations
-    elif name == "album_duration_seconds" and isinstance(media, Album):
+    if name == "album_duration_seconds" and isinstance(media, Album):
         return str(media.duration)
-    elif name == "album_duration_minutes" and isinstance(media, Album):
+    if name == "album_duration_minutes" and isinstance(media, Album):
         m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
-    # Format playlist durations
-    elif name == "playlist_duration_seconds" and isinstance(media, Playlist):
+    if name == "playlist_duration_seconds" and isinstance(media, Playlist):
         return str(media.duration)
-    elif name == "playlist_duration_minutes" and isinstance(media, Playlist):
+    if name == "playlist_duration_minutes" and isinstance(media, Playlist):
         m, s = divmod(media.duration or 0, 60)
         return f"{m:01d}:{s:02d}"
 
@@ -481,12 +470,12 @@ def _format_dates(
     if name == "album_year":
         if isinstance(media, Album):
             return str(media.year)
-        elif isinstance(media, Track) and media.album:
+        if isinstance(media, Track) and media.album:
             return str(media.album.year)
     elif name == "album_date":
         if isinstance(media, Album):
             return media.release_date.strftime("%Y-%m-%d") if media.release_date else None
-        elif isinstance(media, Track) and media.album:
+        if isinstance(media, Track) and media.album:
             return media.album.release_date.strftime("%Y-%m-%d") if media.album.release_date else None
 
     return None
@@ -507,16 +496,17 @@ def _format_metadata(
     """
     if name == "video_quality" and isinstance(media, Video):
         return media.video_quality
-    elif name == "track_quality" and isinstance(media, Track):
+    if name == "track_quality" and isinstance(media, Track):
         return ", ".join(tag for tag in media.media_metadata_tags or [] if tag is not None)
-    elif (name == "track_explicit" and isinstance(media, Track | Video)) or (
-        name == "album_explicit" and isinstance(media, Album)
-    ):
+    if name == "track_explicit" and isinstance(media, Track | Video):
         return FORMAT_TEMPLATE_EXPLICIT if media.explicit else ""
-    elif name == "media_type":
+    if name == "album_explicit":
+        album = media.album if isinstance(media, Track) else media if isinstance(media, Album) else None
+        return FORMAT_TEMPLATE_EXPLICIT if album is not None and album.explicit else ""
+    if name == "media_type":
         if isinstance(media, Album):
             return media.type
-        elif isinstance(media, Track) and media.album:
+        if isinstance(media, Track) and media.album:
             return media.album.type
     return None
 
@@ -536,12 +526,12 @@ def _format_volumes(
     """
     if name == "album_num_volumes" and isinstance(media, Album):
         return str(media.num_volumes)
-    elif name == "track_volume_num" and isinstance(media, Track | Video):
+    if name == "track_volume_num" and isinstance(media, Track | Video):
         return str(media.volume_num)
-    elif name == "track_volume_num_optional" and isinstance(media, Track | Video):
+    if name == "track_volume_num_optional" and isinstance(media, Track | Video):
         num_volumes: int = (media.album.num_volumes or 1) if isinstance(media, Track) and media.album else 1
         return "" if num_volumes == 1 else str(media.volume_num)
-    elif name == "track_volume_num_optional_CD" and isinstance(media, Track | Video):
+    if name == "track_volume_num_optional_CD" and isinstance(media, Track | Video):
         num_volumes: int = (media.album.num_volumes or 1) if isinstance(media, Track) and media.album else 1
         return "" if num_volumes == 1 else f"CD{media.volume_num!s}"
     return None

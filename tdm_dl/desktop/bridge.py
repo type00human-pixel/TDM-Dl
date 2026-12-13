@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import date
 from functools import lru_cache
 from html import unescape
@@ -20,20 +22,26 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from requests.adapters import HTTPAdapter, Retry
 from tidalapi.album import Album
 from tidalapi.artist import DEFAULT_ARTIST_IMG, Artist
-from tidalapi.exceptions import TooManyRequests
+from tidalapi.exceptions import ObjectNotFound, TooManyRequests
 from tidalapi.media import Quality, Track, Video
 from tidalapi.mix import Mix, MixV2
 from tidalapi.page import PageItem, PageLink
 from tidalapi.playlist import Playlist
 from tidalapi.session import Session
 
-from tdm_dl.constants import REQUESTS_TIMEOUT_SEC, AudioFormat, CoverDimensions, QualityVideo
+from tdm_dl.constants import REQUESTS_TIMEOUT_SEC, AudioFormat, CoverDimensions, QualityVideo, QueueDownloadStatus
 from tdm_dl.desktop.account import DesktopAccount
+from tdm_dl.desktop.downloads import DownloadJournal
+from tdm_dl.desktop.inspection import inspect_tracks
+from tdm_dl.desktop.library import estimate_space
 from tdm_dl.desktop.links import tidal_reference
+from tdm_dl.desktop.recovery import diagnostics
 from tdm_dl.desktop.updates import check_update
 from tdm_dl.desktop.window_style import blend_titlebar
 from tdm_dl.desktop.zoom import ZoomLock
+from tdm_dl.helper import atmos
 from tdm_dl.helper.ffmpeg import resolve_ffmpeg
+from tdm_dl.helper.path import path_config_base
 from tdm_dl.logger import logger_gui
 from tdm_dl.model.cfg import HelpSettings
 from tdm_dl.model.cfg import Settings as ModelSettings
@@ -116,6 +124,7 @@ def media_payload(media: Any) -> dict[str, Any]:
         "cover": cover if cover.startswith("https://") else "",
         "duration": int(getattr(media, "duration", 0) or 0),
         "quality": quality_label,
+        "atmos": atmos.available(media),
         "explicit": bool(getattr(media, "explicit", False)),
         "album": getattr(album, "name", ""),
         "release_date": release_date.isoformat()[:10] if isinstance(release_date, date) else "",
@@ -195,6 +204,41 @@ class LocalPage(QWebEnginePage):
         return False
 
 
+PORTABLE = {
+    "interface_language",
+    "notify_finished",
+    "minimize_to_tray",
+    "auto_retries",
+    "quality_audio",
+    "audio_format",
+    "quality_video",
+    "metadata_cover_dimension",
+    "lyrics_embed",
+    "lyrics_file",
+    "metadata_cover_embed",
+    "skip_existing",
+    "download_dolby_atmos",
+    "downloads_concurrent_max",
+    "format_track",
+    "format_album",
+    "format_playlist",
+    "format_mix",
+    "cover_album_file",
+    "extract_flac",
+    "download_delay",
+    "video_download",
+    "video_convert_mp4",
+    "use_primary_album_artist",
+    "symlink_to_track",
+    "playlist_create",
+    "mark_explicit",
+    "album_track_num_pad_min",
+    "format_video",
+}
+
+PRESET = PORTABLE - {"notify_finished", "minimize_to_tray", "interface_language"}
+
+
 class MusicBridge(QtCore.QObject):
     """Connect the local frontend to the existing application controller."""
 
@@ -215,6 +259,71 @@ class MusicBridge(QtCore.QObject):
         self.account: DesktopAccount = DesktopAccount(controller)
         self._pending_network: int = 0
         self.network_done.connect(self._network_finished)
+        self.journal: DownloadJournal | None = None
+        self.account.finished.connect(self._start_journal)
+        self.checkpoint_timer = QtCore.QTimer(self)
+        self.checkpoint_timer.setSingleShot(True)
+        self.checkpoint_timer.timeout.connect(self._checkpoint)
+        if isinstance(getattr(controller, "tr_queue_download", None), QtWidgets.QTreeWidget):
+            tree = controller.tr_queue_download
+            tree.model().rowsInserted.connect(self._schedule_checkpoint)
+            tree.model().rowsRemoved.connect(self._schedule_checkpoint)
+            tree.itemChanged.connect(self._schedule_checkpoint)
+            controller.checkpoint_queue = self._checkpoint
+
+    def _schedule_checkpoint(self, *_args: Any) -> None:
+        if self.journal and not self.checkpoint_timer.isActive():
+            self.checkpoint_timer.start(100)
+
+    def _start_journal(self, success: bool, _error: str) -> None:
+        """Restore media references only after authentication for the same user."""
+        controller = self._controller
+        user_id = getattr(controller.tidal.session.user, "id", None)
+        if not success or not user_id or self.journal:
+            return
+        self.journal = DownloadJournal(Path(path_config_base()), str(user_id))
+        controller.dl.journal = self.journal
+        rows, paused = self.journal.restore()
+        if paused and rows:
+            controller.pb_queue_download_pause()
+        for row in rows:
+            item = QtWidgets.QTreeWidgetItem(
+                [QueueDownloadStatus.Waiting, "", row["title"], row["type"], row["audio"], row["video"]]
+            )
+            item.setData(1, QtCore.Qt.ItemDataRole.UserRole, row)
+            controller.tr_queue_download.addTopLevelItem(item)
+
+    def _checkpoint(self) -> None:
+        """Save pending rows in the order shown, including interrupted collections."""
+        if not self.journal:
+            return
+        controller = self._controller
+        tree = controller.tr_queue_download
+        rows = []
+        for index in range(tree.topLevelItemCount()):
+            item = tree.topLevelItem(index)
+            if not item or item.text(0) not in (QueueDownloadStatus.Waiting, QueueDownloadStatus.Downloading):
+                continue
+            media = item.data(1, QtCore.Qt.ItemDataRole.UserRole)
+            if isinstance(media, dict):
+                rows.append(media)
+            else:
+                kind = next((key for key, cls in MEDIA_TYPES.items() if isinstance(media, cls)), None)
+                if kind:
+                    rows.append(
+                        {
+                            "kind": kind,
+                            "missing": getattr(media, "tdm_missing_ids", None)
+                            if isinstance(getattr(media, "tdm_missing_ids", None), list)
+                            else None,
+                            "id": str(media.id),
+                            "title": item.text(2),
+                            "type": item.text(3),
+                            "audio": item.text(4),
+                            "video": item.text(5),
+                        }
+                    )
+        self.journal.save(rows, not controller.dl.event_run.is_set())
 
     def _reply(self, request_id: str, result: Any = None, error: str = "") -> None:
         """Emit a JSON response.
@@ -249,7 +358,7 @@ class MusicBridge(QtCore.QObject):
                 self._controller.thread_it(self._network_request, request_id, action, payload)
             else:
                 self._reply(request_id, self._local_request(action, payload))
-        except (ValueError, TypeError, KeyError, OSError) as error:
+        except (ValueError, TypeError, KeyError, OSError, sqlite3.Error) as error:
             logger_gui.exception(f"Desktop interface request failed: {action}")
             self._reply(request_id, error=str(error))
 
@@ -260,6 +369,37 @@ class MusicBridge(QtCore.QObject):
         except (requests.RequestException, ValueError, TypeError, KeyError) as error:
             logger_gui.warning(f"Update check failed: {error}")
             self._reply(request_id, error="Unable to check for updates. Please try again later.")
+
+    def _resolve_queue(self, payload: dict[str, Any]) -> list[Any]:
+        """Keep missing-only requests attached to their original collection."""
+        selections: list[dict[str, Any]] = payload.get("items", [])
+        require_valid(isinstance(selections, list) and 1 <= len(selections) <= 100, "Select between 1 and 100 items.")
+        loaded: list[Any] = [self._resolve(item) for item in selections]
+        if "missing" in payload:
+            ids = payload["missing"]
+            require_valid(
+                len(loaded) == 1
+                and isinstance(loaded[0], (Album, Playlist, Mix))
+                and isinstance(ids, list)
+                and 0 < len(ids) <= 10000
+                and all(isinstance(key, str) and key.isdigit() for key in ids),
+                "Invalid music item.",
+            )
+            vars(loaded[0])["tdm_missing_ids"] = ids
+        return loaded
+
+    @staticmethod
+    def _search_catalog(session: Any, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Search the catalog while preserving the provider's result order."""
+        query = str(payload.get("query", "")).strip()[:300]
+        if not query:
+            return []
+        found = session.search(query, models=[Track, Video, Album, Artist, Playlist], limit=30)
+        return [
+            media_payload(item)
+            for key in ("tracks", "videos", "albums", "artists", "playlists")
+            for item in found.get(key, [])
+        ]
 
     def _network_request(self, request_id: str, action: str, payload: dict[str, Any]) -> None:
         """Run TIDAL operations off the GUI thread.
@@ -273,16 +413,7 @@ class MusicBridge(QtCore.QObject):
             session: Any = self._controller.tidal.session
             result: Any
             if action == "search":
-                query: str = str(payload.get("query", "")).strip()[:300]
-                if not query:
-                    self._reply(request_id, [])
-                    return
-                found: dict[str, Any] = session.search(query, models=[Track, Video, Album, Artist, Playlist], limit=30)
-                result = [
-                    media_payload(item)
-                    for key in ("tracks", "videos", "albums", "artists", "playlists")
-                    for item in found.get(key, [])
-                ]
+                result = self._search_catalog(session, payload)
             elif action == "explore":
                 result = self._explore(str(payload.get("path", "pages/explore")))
             elif action == "guest_home":
@@ -298,14 +429,12 @@ class MusicBridge(QtCore.QObject):
             elif action == "detail":
                 result = self._detail(payload)
             else:
-                selections: list[dict[str, Any]] = payload.get("items", [])
-                require_valid(
-                    isinstance(selections, list) and 1 <= len(selections) <= 100, "Select between 1 and 100 items."
-                )
-                loaded: list[Any] = [self._resolve(item) for item in selections]
+                loaded = self._resolve_queue(payload)
                 self.queue_ready.emit(request_id, loaded)
                 return
             self._reply(request_id, result)
+        except ObjectNotFound:
+            self._reply(request_id, error="TIDAL could not find this version. Search again or choose another release.")
         except TooManyRequests:
             logger_gui.exception(f"TIDAL rate limit while loading {action}.")
             self._reply(request_id, error="TIDAL is receiving too many requests. Please wait and try again.")
@@ -346,6 +475,8 @@ class MusicBridge(QtCore.QObject):
                 self._pending_network == 0, "Wait for the current TIDAL request to finish before signing out."
             )
             require_valid(self.account.logout(), "Finish or remove queued downloads before signing out.")
+            self.journal = None
+            self._controller.dl.journal = None
         return self.account.snapshot()
 
     def _home(self) -> dict[str, Any]:
@@ -688,8 +819,17 @@ class MusicBridge(QtCore.QObject):
         else:
             children = [media]
         items: list[dict[str, Any]] = [media_payload(item) for item in children]
+        if payload.get("inspect") and self.journal:
+            inspect_tracks(self._controller.dl, self.journal, media, children, items, payload.get("deep") is True)
         header: dict[str, Any] = media_payload(media)
         if isinstance(media, Album | Playlist | Mix):
+            config = self._controller.settings.data
+            header["space"] = estimate_space(
+                Path(config.download_base_path).expanduser(),
+                items,
+                str(config.quality_audio),
+                config.audio_format == AudioFormat.ALAC,
+            )
             header["track_count"] = len(items)
             header["duration"] = sum(item["duration"] for item in items)
         return {"media": header, "items": items, "limited": False}
@@ -709,7 +849,9 @@ class MusicBridge(QtCore.QObject):
         kind: str = str(payload.get("kind", ""))
         media_id: str = str(payload.get("id", ""))
         require_valid(kind in MEDIA_TYPES and bool(media_id) and len(media_id) <= 100, "Invalid music item.")
-        return getattr(self._controller.tidal.session, kind)(media_id)
+        tidal = self._controller.tidal
+        with getattr(tidal, "stream_lock", nullcontext()):
+            return getattr(tidal.session, kind)(media_id)
 
     @QtCore.Slot(str, object)
     def _enqueue(self, request_id: str, items: list[Any]) -> None:
@@ -727,6 +869,61 @@ class MusicBridge(QtCore.QObject):
                 count += 1
         self._reply(request_id, {"added": count})
 
+    def _report(self) -> bool:
+        """Save anonymized queue counters atomically."""
+        controller = self._controller
+        filename = QtWidgets.QFileDialog.getSaveFileName(controller, "TDM", "TDM-diagnostics.json", "JSON (*.json)")[0]
+        if not filename:
+            return False
+        data = json.dumps(diagnostics(self._queue_snapshot()), indent=2).encode()
+        output = QtCore.QSaveFile(filename)
+        if (
+            not output.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+            or output.write(data) != len(data)
+            or not output.commit()
+        ):
+            raise OSError(output.errorString())
+        return True
+
+    def _open_folder(self, payload: dict[str, Any]) -> bool:
+        """Accept only an existing receipt or queue item as a folder reference."""
+        controller = self._controller
+        folder = None
+        if self.journal and type(payload.get("receipt")) is int:
+            folder = self.journal.folder(payload["receipt"])
+        elif self.journal:
+            tree = controller.tr_queue_download
+            for index in range(tree.topLevelItemCount()):
+                item = tree.topLevelItem(index)
+                if item and str(id(item)) == payload.get("id"):
+                    folder = item.data(5, QtCore.Qt.ItemDataRole.UserRole)
+                    break
+        require_valid(isinstance(folder, Path) and folder.is_dir(), "Folder unavailable")
+        return QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder)))
+
+    def _options(self, action: str, payload: dict[str, Any]) -> Any:
+        """Dispatch saved searches, presets and settings."""
+        controller = self._controller
+        if action == "recent_searches":
+            return (
+                self.journal.searches(payload.get("operation", ""), str(payload.get("term", "")))
+                if self.journal
+                else []
+            )
+        if action in ("export_preferences", "import_preferences", "presets"):
+            return self._preferences(action, payload)
+        if action == "settings_help":
+            return vars(HelpSettings())
+        if action == "settings":
+            return json.loads(cast(Any, controller.settings.data).to_json())
+        if action == "save_settings":
+            return self._save_settings(payload)
+        if action == "choose_folder":
+            return QtWidgets.QFileDialog.getExistingDirectory(controller, "Download folder")
+        if action == "choose_ffmpeg":
+            return QtWidgets.QFileDialog.getOpenFileName(controller, "FFmpeg executable")[0]
+        require_valid(False, "Unsupported interface action.")
+
     def _local_request(self, action: str, payload: dict[str, Any]) -> Any:
         """Handle settings and Qt queue operations on the GUI thread.
 
@@ -743,16 +940,16 @@ class MusicBridge(QtCore.QObject):
         controller: MainWindow = self._controller
         if action in ("account", "login", "logout", "open_login_link", "complete_login", "cancel_login"):
             return self._account_request(action)
-        if action == "settings_help":
-            return vars(HelpSettings())
-        if action == "settings":
-            return json.loads(cast(Any, controller.settings.data).to_json())
-        if action == "save_settings":
-            return self._save_settings(payload)
-        if action == "choose_folder":
-            return QtWidgets.QFileDialog.getExistingDirectory(controller, "Download folder")
-        if action == "choose_ffmpeg":
-            return QtWidgets.QFileDialog.getOpenFileName(controller, "FFmpeg executable")[0]
+        if action == "diagnostics":
+            return self._report()
+        if action == "history":
+            if not self.journal:
+                return []
+            offset = payload.get("offset", 0)
+            require_valid(type(offset) is int and 0 <= offset <= 10000000, "Invalid page offset.")
+            return self.journal.history(str(payload.get("query", ""))[:256], offset)
+        if action == "open_folder":
+            return self._open_folder(payload)
         callbacks: dict[str, Callable[[], Any]] = {
             "resolve_link": lambda: self._shared_reference(payload),
             "advanced_settings": lambda: self.navigation.emit("settings"),
@@ -761,12 +958,14 @@ class MusicBridge(QtCore.QObject):
         }
         if action in callbacks:
             result: Any = callbacks[action]()
+            if action == "toggle_queue":
+                self._checkpoint()
             return result if action == "resolve_link" else True
         if action == "queue":
             return self._queue_snapshot()
-        if action == "cancel":
-            return self._cancel_item(str(payload.get("id", "")))
-        require_valid(False, "Unsupported interface action.")
+        if action in ("cancel", "retry_download", "retry_download_track", "move_download_earlier"):
+            return self._queue_item_action(action, str(payload.get("id", "")), payload.get("position"))
+        return self._options(action, payload)
 
     @staticmethod
     def _shared_reference(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -785,23 +984,55 @@ class MusicBridge(QtCore.QObject):
         require_valid(isinstance(text, str) and len(text) <= 20000, "Paste a single TIDAL share link or embed HTML.")
         return tidal_reference(text)
 
-    def _cancel_item(self, item_id: str) -> bool:
-        """Remove a queue item using the controller cancellation mechanism.
+    def _retry_item(self, item: QtWidgets.QTreeWidgetItem, action: str, position: Any) -> bool:
+        """Only resubmit failed track positions."""
+        tracks: list[dict[str, str]] = item.data(2, QtCore.Qt.ItemDataRole.UserRole) or []
+        failed = frozenset(index for index, track in enumerate(tracks) if track["status"] == QueueDownloadStatus.Failed)
+        if action == "retry_download_track":
+            if type(position) is not int or position not in failed:
+                return False
+            failed = frozenset({position})
+        item.setData(3, QtCore.Qt.ItemDataRole.UserRole, failed or None)
+        for retry_position in failed:
+            tracks[retry_position].pop("error", None)
+            tracks[retry_position]["status"] = QueueDownloadStatus.Waiting
+        item.setData(2, QtCore.Qt.ItemDataRole.UserRole, tracks)
+        self._controller.on_queue_download_retry_items([item])
+        return True
+
+    def _queue_item_action(self, action: str, item_id: str, position: Any = None) -> bool:
+        """Apply a queue command to a matching row on the GUI thread.
 
         Args:
+            action (str): Queue command.
             item_id (str): UI queue identifier.
 
         Returns:
-            bool: True after processing the request.
+            bool: Whether the command was applied.
         """
         controller: MainWindow = self._controller
-        tree = controller.tr_queue_download
+        tree: QtWidgets.QTreeWidget = controller.tr_queue_download
+        previous_waiting: int | None = None
         for index in range(tree.topLevelItemCount()):
-            item = tree.topLevelItem(index)
-            if item is not None and str(id(item)) == item_id:
-                controller.on_queue_download_remove_items([item])
-                break
-        return True
+            item: QtWidgets.QTreeWidgetItem | None = tree.topLevelItem(index)
+            if item is None:
+                continue
+            waiting: bool = item.text(0) == QueueDownloadStatus.Waiting
+            if str(id(item)) == item_id:
+                if action == "cancel":
+                    controller.on_queue_download_remove_items([item])
+                    return True
+                if action in ("retry_download", "retry_download_track") and item.text(0) == QueueDownloadStatus.Failed:
+                    return self._retry_item(item, action, position)
+                if action == "move_download_earlier" and waiting and previous_waiting is not None:
+                    moved: QtWidgets.QTreeWidgetItem | None = tree.takeTopLevelItem(index)
+                    if moved is not None:
+                        tree.insertTopLevelItem(previous_waiting, moved)
+                        return True
+                return False
+            if waiting:
+                previous_waiting = index
+        return False
 
     def _queue_snapshot(self) -> dict[str, Any]:
         """Read the real Qt download queue without touching worker-thread widgets.
@@ -811,7 +1042,7 @@ class MusicBridge(QtCore.QObject):
         """
         controller: MainWindow = self._controller
         tree: QtWidgets.QTreeWidget = controller.tr_queue_download
-        rows: list[dict[str, str]] = []
+        rows: list[dict[str, Any]] = []
         for index in range(tree.topLevelItemCount()):
             item: QtWidgets.QTreeWidgetItem | None = tree.topLevelItem(index)
             if item is None:
@@ -820,17 +1051,78 @@ class MusicBridge(QtCore.QObject):
                 {
                     "id": str(id(item)),
                     "status": item.text(0),
+                    "folder": bool(item.data(5, QtCore.Qt.ItemDataRole.UserRole)),
+                    "error": item.data(0, QtCore.Qt.ItemDataRole.UserRole) or "",
+                    "tracks": item.data(2, QtCore.Qt.ItemDataRole.UserRole) or [],
                     "title": item.text(2),
                     "kind": item.text(3),
+                    "actual": item.data(0, QtCore.Qt.ItemDataRole.UserRole + 1) or "",
                     "quality": item.text(5) if item.text(3) == "Video" else item.text(4),
                 }
             )
         return {
             "items": rows,
+            "metrics": self.journal.metrics() if self.journal and controller.active_downloads else {},
             "progress": controller.pb_item.value(),
             "current": controller.pb_item.format(),
+            "offline": bool(self.journal and self.journal.connection.offline.is_set()),
             "paused": not controller.dl.event_run.is_set(),
         }
+
+    @staticmethod
+    def _presets(payload: dict[str, Any], current: dict[str, Any]) -> list[dict[str, Any]]:
+        """Read or update a named snapshot of saved download options."""
+        store = QtCore.QSettings(str(Path(path_config_base()) / "presets.ini"), QtCore.QSettings.Format.IniFormat)
+        presets = json.loads(str(store.value("downloads", "{}")))
+        name = str(payload.get("name", "")).strip()
+        if name:
+            require_valid(len(name) <= 60, "Invalid preset name")
+            if payload.get("delete"):
+                presets.pop(name, None)
+            else:
+                presets[name] = {key: current[key] for key in PRESET}
+            store.setValue("downloads", json.dumps(presets))
+            store.sync()
+            require_valid(store.status() == QtCore.QSettings.Status.NoError, "Cannot save preset")
+        return [
+            {"name": key, "values": {k: v for k, v in values.items() if k in PRESET}} for key, values in presets.items()
+        ]
+
+    def _preferences(self, action: str, payload: dict[str, Any]) -> Any:
+        """Use a portable allowlist and keep named presets local to this desktop."""
+        controller = self._controller
+        current = json.loads(cast(Any, controller.settings.data).to_json())
+        if action == "presets":
+            return self._presets(payload, current)
+        if action == "export_preferences":
+            filename = QtWidgets.QFileDialog.getSaveFileName(controller, "TDM", "TDM.json", "JSON (*.json)")[0]
+            if not filename:
+                return False
+            data = json.dumps(
+                {"tdm": 1, "preferences": {key: current[key] for key in sorted(PORTABLE)}}, indent=2
+            ).encode()
+            output = QtCore.QSaveFile(filename)
+            if (
+                not output.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
+                or output.write(data) != len(data)
+                or not output.commit()
+            ):
+                raise OSError(output.errorString())
+            return True
+        filename = QtWidgets.QFileDialog.getOpenFileName(controller, "TDM", "", "JSON (*.json)")[0]
+        if not filename:
+            return False
+        require_valid(Path(filename).stat().st_size <= 131072, "Invalid backup")
+        data = json.loads(Path(filename).read_text(encoding="utf-8"))
+        require_valid(isinstance(data, dict) and data.get("tdm") == 1, "Invalid backup")
+        values = data.get("preferences")
+        if not isinstance(values, dict) or not values or not set(values) <= PORTABLE:
+            message = "Invalid backup"
+            raise InterfaceError(message)
+        for key, value in values.items():
+            if key.startswith("format_"):
+                require_valid(isinstance(value, str) and not re.search(r"(^[/~]|:|\\|[.][.])", value), "Invalid backup")
+        return self._save_settings(values)
 
     def _save_settings(self, payload: dict[str, Any]) -> bool:
         """Validate and persist editable settings.
@@ -847,45 +1139,19 @@ class MusicBridge(QtCore.QObject):
         controller: MainWindow = self._controller
         require_valid(not controller.active_downloads, "Wait until active downloads finish before saving settings.")
         current: dict[str, Any] = json.loads(cast(Any, controller.settings.data).to_json())
-        allowed: set[str] = {
-            "interface_language",
-            "quality_audio",
-            "audio_format",
-            "quality_video",
-            "metadata_cover_dimension",
-            "download_base_path",
-            "path_binary_ffmpeg",
-            "lyrics_embed",
-            "lyrics_file",
-            "metadata_cover_embed",
-            "skip_existing",
-            "download_dolby_atmos",
-            "downloads_concurrent_max",
-            "format_track",
-            "format_album",
-            "format_playlist",
-            "format_mix",
-            "cover_album_file",
-            "extract_flac",
-            "download_delay",
-            "video_download",
-            "video_convert_mp4",
-            "use_primary_album_artist",
-            "symlink_to_track",
-            "playlist_create",
-            "mark_explicit",
-            "album_track_num_pad_min",
-            "format_video",
-        }
+        allowed = PORTABLE | {"download_base_path", "path_binary_ffmpeg"}
         require_valid(not (set(payload) - allowed), "Unknown setting.")
         for key, value in payload.items():
             require_valid(type(value) is type(current[key]), f"Invalid value for {key}.")
         current.update(payload)
-        require_valid(current["interface_language"] in ("en", "th"), "Unsupported interface language.")
+        require_valid(
+            current["interface_language"] in ("en", "th", "ja", "zh-CN", "es"), "Unsupported interface language."
+        )
         Quality(current["quality_audio"])
         AudioFormat(current["audio_format"])
         QualityVideo(current["quality_video"])
         CoverDimensions(current["metadata_cover_dimension"])
+        require_valid(0 <= current["auto_retries"] <= 5, "Retries must be between 0 and 5")
         require_valid(1 <= current["downloads_concurrent_max"] <= 20, "Concurrent downloads must be between 1 and 20.")
         require_valid(0 <= current["album_track_num_pad_min"] <= 99, "Track number padding must be between 0 and 99.")
         require_valid(bool(current["download_base_path"].strip()), "Choose a download folder.")
@@ -900,7 +1166,146 @@ class MusicBridge(QtCore.QObject):
         controller.dl.path_base = current["download_base_path"]
         controller.dl.skip_existing = current["skip_existing"]
         controller.tidal.settings_apply()
+        if isinstance(getattr(controller, "tray", None), DesktopTray):
+            cast(DesktopTray, controller.tray).refresh()
         return True
+
+
+class DesktopTray(QtWidgets.QSystemTrayIcon):
+    """Offer opt-in background operation with live queue information."""
+
+    def __init__(self, window: MainWindow) -> None:
+        super().__init__(window.windowIcon(), window)
+        self.window = window
+        self.setToolTip("TDM Downloader")
+        self.menu = QtWidgets.QMenu(window)
+        self.summary = self.menu.addAction("")
+        self.summary.setEnabled(False)
+        self.lines = [self.menu.addAction("") for _ in range(5)]
+        for line in self.lines:
+            line.setEnabled(False)
+            line.setVisible(False)
+        self.menu.addSeparator()
+        self.restore_action = self.menu.addAction("TDM Downloader")
+        self.restore_action.triggered.connect(self.restore)
+        self.setContextMenu(self.menu)
+        self.activated.connect(self.activate_window)
+        self.messageClicked.connect(self.restore)
+        self.quit_action = self.menu.addAction("Quit")
+        self.quit_action.triggered.connect(QtCore.QCoreApplication.quit)
+        self.timer = QtCore.QTimer(self)
+        self.timer.timeout.connect(self.update_queue)
+        self.menu.aboutToShow.connect(self.update_queue)
+        # A global PySide filter can crash while wrapping WebEngine focus objects.
+        window.installEventFilter(self)
+        window.s_queue_download_item_finished.connect(self.notify)
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Only show an icon when a tray feature is in use."""
+        settings = self.window.settings.data
+        self.setVisible(self.isSystemTrayAvailable() and (settings.minimize_to_tray or settings.notify_finished))
+
+        if self.isVisible() and settings.minimize_to_tray:
+            self.timer.start(1000)
+        else:
+            self.timer.stop()
+            self.setToolTip("TDM Downloader")
+
+    def update_queue(self) -> None:
+        """Show current transfers and the next waiting entries without scanning finished tracks."""
+        w = self.window
+        ready, paused, offline, waiting, quit_text = {
+            "th": ("พร้อม", "หยุดชั่วคราว", "ออฟไลน์", "รอคิว", "ออกจากโปรแกรม"),
+            "ja": ("待機中", "一時停止", "オフライン", "順番待ち", "終了"),
+            "zh-CN": ("就绪", "暂停", "离线", "排队中", "退出"),
+            "es": ("Listo", "En pausa", "Sin conexión", "En cola", "Salir"),
+        }.get(w.settings.data.interface_language, ("Ready", "Paused", "Offline", "Queued", "Quit"))
+        self.quit_action.setText(quit_text)
+        tree = w.tr_queue_download
+        active, pending = [], []
+        status = QueueDownloadStatus
+        for i in range(tree.topLevelItemCount()):
+            item = tree.topLevelItem(i)
+            if not item:
+                continue
+            if item.text(0) == status.Waiting:
+                pending.append(item.text(2))
+            elif item.text(0) == status.Downloading:
+                tracks = item.data(2, QtCore.Qt.ItemDataRole.UserRole) or []
+                done = sum(t["status"] in (status.Finished, status.Skipped) for t in tracks)
+                active.append(f"{done}/{len(tracks)} · {item.text(2)}" if tracks else item.text(2))
+                active.extend(t["title"] for t in tracks if t["status"] == status.Downloading)
+        journal = getattr(w.dl, "journal", None)
+        label = f"{max(0, w.pb_item.value())}%" if active else ready
+        if journal and journal.connection.offline.is_set():
+            label = offline
+        elif not w.dl.event_run.is_set():
+            label = paused
+        if pending:
+            label += f" · {waiting} {len(pending)}"
+        self.summary.setText(label)
+        rows = active + [f"{waiting} · {name}" for name in pending[:5]]
+        self.setToolTip("\n".join(["TDM Downloader · " + label, *rows[:2]]))
+        for index, line in enumerate(self.lines):
+            line.setVisible(index < len(rows))
+            if index < len(rows):
+                line.setText(rows[index][:80].replace("&", "&&"))
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """Keep the queue running on close but allow explicit application quits."""
+        if (
+            watched is self.window
+            and event.type() == QtCore.QEvent.Type.Close
+            and not getattr(QtWidgets.QApplication.instance(), "quitting", False)
+            and not self.window.shutdown
+            and self.window.settings.data.minimize_to_tray
+            and self.isVisible()
+            and self.isSystemTrayAvailable()
+            and not self.icon().isNull()
+        ):
+            event.ignore()
+            self.window.hide()
+            return True
+        if watched is self.window and event.type() == QtCore.QEvent.Type.WindowStateChange:
+            QtCore.QTimer.singleShot(0, self.hide_minimized)
+        return False
+
+    def hide_minimized(self) -> None:
+        """Always leave a way back into the application."""
+        if (
+            self.window.isMinimized()
+            and self.window.settings.data.minimize_to_tray
+            and self.isVisible()
+            and self.isSystemTrayAvailable()
+            and not self.icon().isNull()
+        ):
+            self.window.hide()
+
+    def activate_window(self, reason: QtWidgets.QSystemTrayIcon.ActivationReason) -> None:
+        """Restore on primary activation or double click."""
+        if reason == self.ActivationReason.DoubleClick or (
+            sys.platform != "darwin" and reason == self.ActivationReason.Trigger
+        ):
+            self.restore()
+
+    def restore(self) -> None:
+        """Bring the downloader back to the foreground."""
+        self.window.showNormal()
+        self.window.raise_()
+        self.window.activateWindow()
+
+    def notify(self, item: QtWidgets.QTreeWidgetItem) -> None:
+        """Report successful queue items through the operating system."""
+        settings = self.window.settings.data
+        if settings.notify_finished and self.isVisible() and self.supportsMessages():
+            title = {
+                "th": "ดาวน์โหลดเสร็จแล้ว",
+                "ja": "ダウンロード完了",
+                "zh-CN": "下载完成",
+                "es": "Descarga completada",
+            }
+            self.showMessage(title.get(settings.interface_language, "Download complete"), item.text(2))
 
 
 def install_web_ui(controller: MainWindow) -> None:
@@ -950,6 +1355,7 @@ def install_web_ui(controller: MainWindow) -> None:
     controller.a_logout.triggered.connect(lambda: bridge.request("menu-logout", "logout", "{}"))
     controller.a_preferences.triggered.disconnect(controller.on_preferences)
     controller.a_preferences.triggered.connect(lambda: bridge.navigation.emit("settings"))
+    controller.tray = DesktopTray(controller)
     bridge.account.restore()
     page.setWebChannel(channel)
     controller.setCentralWidget(view)

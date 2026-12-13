@@ -34,12 +34,9 @@ class DialogVersion(QtWidgets.QDialog):
     ):
         super().__init__(parent)
 
-        # Create an instance of the GUI
         self.ui = Ui_DialogVersion()
 
-        # Run the .setupUi() method to show the GUI
         self.ui.setupUi(self)
-        # Set the version.
         self.ui.l_version.setText("v" + __version__)
 
         if not update_check:
@@ -48,7 +45,6 @@ class DialogVersion(QtWidgets.QDialog):
         else:
             self.update_info(update_available, update_info) if update_info is not None else self.update_info_hide()
 
-        # Show
         self.exec()
 
     def update_info(self, update_available: bool, update_info: ReleaseLatest):
@@ -96,16 +92,12 @@ class DialogLogin(QtWidgets.QDialog):
         datetime_current: datetime.datetime = datetime.datetime.now()
         datetime_expires: datetime.datetime = datetime_current + datetime.timedelta(0, expires_in)
 
-        # Create an instance of the GUI
         self.ui = Ui_DialogLogin()
 
-        # Run the .setupUi() method to show the GUI
         self.ui.setupUi(self)
-        # Set data.
         self.ui.tb_url_login.setText(f'<a href="https://{url_login}">https://{url_login}</a>')
         self.ui.l_hint.setText(hint)
         self.ui.l_expires_date_time.setText(datetime_expires.strftime("%Y-%m-%d %H:%M"))
-        # Show
         self.return_code = self.exec()
 
 
@@ -154,16 +146,12 @@ class DialogPreferences(QtWidgets.QDialog):
         self._init_line_edit()
         self._init_spin_box()
 
-        # Create an instance of the GUI and perform lightweight UI setup only.
         self.ui = Ui_DialogSettings()
         self.ui.setupUi(self)
 
         # Non-blocking pattern: caller will invoke .show() / .open(); we do NOT call exec().
         # Heavy population deferred to showEvent.
 
-    # ------------------------------
-    # Internal helpers
-    # ------------------------------
     def ensure_main_thread(self) -> None:
         """Ensure method runs on the main (GUI) thread."""
         app = QtWidgets.QApplication.instance()
@@ -245,16 +233,13 @@ class DialogPreferences(QtWidgets.QDialog):
         file_mode: QtWidgets.QFileDialog.FileMode = QtWidgets.QFileDialog.FileMode.Directory,
         path_default: str | None = None,
     ) -> None:
-        # If a path is set, use it otherwise the users home directory.
         path_settings: str = os.path.expanduser(obj_line_edit.text()) if obj_line_edit.text() else ""
-        # Check if obj_line_edit is empty but path_default can be used instead
         if not path_settings and path_default:
             expanded_default = os.path.expanduser(path_default)
             path_settings = expanded_default
         dir_current: str = path_settings if path_settings and os.path.exists(path_settings) else str(Path.home())
         dialog: QtWidgets.QFileDialog = QtWidgets.QFileDialog()
 
-        # Set to directory mode only but show files.
         dialog.setFileMode(file_mode)
         dialog.setViewMode(QtWidgets.QFileDialog.ViewMode.Detail)
         dialog.setOption(QtWidgets.QFileDialog.Option.ShowDirsOnly, False)
@@ -267,7 +252,6 @@ class DialogPreferences(QtWidgets.QDialog):
 
         dialog.setDirectory(dir_current)
 
-        # Execute dialog and set path if something is chosen.
         if dialog.exec():
             dir_name: str = dialog.selectedFiles()[0]
             path: Path = Path(dir_name)
@@ -289,7 +273,6 @@ class DialogPreferences(QtWidgets.QDialog):
             line_edit.setUpdatesEnabled(True)
             line_edit.blockSignals(False)
 
-        # Base Path File Dialog
         self.ui.pb_download_base_path.clicked.connect(lambda x: self.dialog_chose_file(self.ui.le_download_base_path))
         # Defer shutil.which() call to prevent TSM errors during initialization
         self.ui.pb_path_binary_ffmpeg.clicked.connect(
@@ -341,7 +324,6 @@ class DialogPreferences(QtWidgets.QDialog):
             spin_box.setValue(getattr(self.data, pn))
 
     def accept(self):
-        # Get settings.
         self.to_settings()
         self.done(1)
 

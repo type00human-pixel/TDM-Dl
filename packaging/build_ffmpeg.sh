@@ -22,9 +22,9 @@ opts=(--disable-autodetect --disable-asm --disable-doc --disable-debug
       --enable-protocol=file,pipe
       --enable-demuxer=mov,flac,aac,mp3,mpegts,matroska,ogg,wav
       --enable-muxer=mp4,ipod,mov,flac,adts,mp3,wav,null,s16le
-      --enable-decoder=flac,alac,aac,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
+      --enable-decoder=eac3,ac3,flac,alac,aac,mp3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le
       --enable-encoder=flac,alac,aac,pcm_s16le,pcm_s24le,pcm_s32le
-      --enable-parser=aac,flac,mpegaudio,h264,hevc
+      --enable-parser=ac3,aac,flac,mpegaudio,h264,hevc
       --enable-bsf=aac_adtstoasc,extract_extradata,h264_mp4toannexb,hevc_mp4toannexb
       --enable-filter=aresample,aformat,anull,format,null)
 case "$(uname -s)" in

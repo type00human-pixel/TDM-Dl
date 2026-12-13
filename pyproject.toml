@@ -2,7 +2,7 @@
 name = "tdm-dl"
 authors = [{ name = "Robert Honz", email = "cen.sored@gmail.com" }]
 maintainers = [{ name = "humantype00" }]
-version = "0.34.5"
+version = "0.34.6"
 description = "TDM Downloader: desktop music discovery and downloads."
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -46,6 +46,7 @@ pyqtdarktheme-fork = { version = "^2.3.4", optional = true }
 rich = "^14.2.0"
 toml = "^0.10.2"
 typer = "^0.20.0"
+click = "8.3.1"
 tidalapi = "^0.8.11"
 python-ffmpeg = "^2.0.12"
 pycryptodome = "^3.23.0"

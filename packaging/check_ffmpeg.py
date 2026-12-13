@@ -12,7 +12,8 @@ def check(executable: str) -> None:
     """Verify FLAC -> ALAC preserves the decoded PCM, without system FFmpeg."""
 
     def run(*args: str) -> bytes:
-        return subprocess.check_output([executable, "-v", "error", "-nostdin", "-y", *args], stderr=subprocess.STDOUT)
+        # Only build tools or the explicitly supplied test binary run here, without a shell.
+        return subprocess.check_output([executable, "-v", "error", "-nostdin", "-y", *args], stderr=subprocess.STDOUT)  # noqa: S603
 
     with tempfile.TemporaryDirectory(prefix="tdm-codec-") as directory:
         root = Path(directory)
@@ -29,10 +30,12 @@ def check(executable: str) -> None:
         run("-i", str(alac), "-c:a", "pcm_s16le", str(decoded_wav))
         with wave.open(str(decoded_wav), "rb") as stream:
             if stream.getframerate() != 96000 or stream.getnchannels() != 2:
-                raise RuntimeError("Bundled FFmpeg changed the audio resolution")
+                message = "Bundled FFmpeg changed the audio resolution"
+                raise RuntimeError(message)
             decoded = stream.readframes(stream.getnframes())
         if decoded != pcm:
-            raise RuntimeError("Bundled FFmpeg changed the decoded PCM")
+            message = "Bundled FFmpeg changed the decoded PCM"
+            raise RuntimeError(message)
         run("-i", str(wav), "-c:a", "aac", str(root / "aac.m4a"))
     print("Bundled FFmpeg: FLAC / ALAC bit-exact PCM / AAC PASS")
 

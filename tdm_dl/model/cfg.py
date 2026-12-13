@@ -9,19 +9,16 @@ from tdm_dl.constants import AudioFormat, CoverDimensions, InitialKey, MetadataT
 @dataclass
 class Settings(DataClassJsonMixin):
     interface_language: str = "en"
+    notify_finished: bool = False
+    minimize_to_tray: bool = False
+    auto_retries: int = 2
     skip_existing: bool = True
     lyrics_embed: bool = False
     lyrics_file: bool = False
     use_primary_album_artist: bool = (
         False  # When True, uses first album artist instead of track artists for folder paths
     )
-    # TODO: Implement API KEY selection.
-    # api_key_index: bool = 0
-    # TODO: Implement album info download to separate file.
-    # album_info_save: bool = False
     video_download: bool = True
-    # TODO: Implement multi threading for downloads.
-    # multi_thread: bool = False
     download_delay: bool = True
     download_base_path: str = "~/download"
     audio_format: AudioFormat = AudioFormat.ORIGINAL
@@ -75,6 +72,9 @@ class HelpSettings(DataClassJsonMixin):
         "resolution for Apple Music. Requires FFmpeg; does not improve lossy sources. "
         "Dolby Atmos is kept in its original format."
     )
+    notify_finished: str = "Show a system notification when a download finishes."
+    minimize_to_tray: str = "Minimize or close the window to keep downloading. Use Quit in the tray menu to exit."
+    auto_retries: str = "Retry failed downloads up to 5 times. Set 0 to disable."
     skip_existing: str = "Skip download if file already exists."
     album_cover_save: str = "Save cover to album folder."
     lyrics_embed: str = "Embed lyrics in audio file, if lyrics are available."
@@ -107,9 +107,7 @@ class HelpSettings(DataClassJsonMixin):
         "Path to FFmpeg binary file (executable). Only necessary if FFmpeg is not set in $PATH. Mandatory for Windows: "
         "The directory of `ffmpeg.exe` must be set in %PATH%."
     )
-    metadata_cover_dimension: str = (
-        "The square dimensions of the cover image embedded into the track. Possible values: 80, 160, 320, 640, 1280, origin."
-    )
+    metadata_cover_dimension: str = "The square dimensions of the cover image embedded into the track. Possible values: 80, 160, 320, 640, 1280, origin."
     metadata_cover_embed: str = "Embed album cover into file."
     mark_explicit: str = "Mark explicit tracks with '🅴' in track title (only applies to metadata)."
     cover_album_file: str = "Save cover to 'cover.jpg', if an album is downloaded."
@@ -136,9 +134,7 @@ class HelpSettings(DataClassJsonMixin):
     metadata_delimiter_album_artist: str = "Metadata tag delimiter for multiple album artists. Default: ', '"
     filename_delimiter_artist: str = "Filename delimiter for multiple artists. Default: ', '"
     filename_delimiter_album_artist: str = "Filename delimiter for multiple album artists. Default: ', '"
-    metadata_target_upc: str = (
-        "Select the target metadata tag ('UPC', 'BARCODE', 'EAN') where to write the UPC information to. Default: 'UPC'."
-    )
+    metadata_target_upc: str = "Select the target metadata tag ('UPC', 'BARCODE', 'EAN') where to write the UPC information to. Default: 'UPC'."
     api_rate_limit_batch_size: str = "Number of albums to process before applying rate limit delay (tweaking variable)."
     api_rate_limit_delay_sec: str = "Delay in seconds between batches to avoid API rate limiting (tweaking variable)."
     initial_key_format: str = "Format for Initial Key metadata tag: 'alphanumeric' (default) or 'classic'."

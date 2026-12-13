@@ -35,7 +35,6 @@ def parse_timestamp(timestamp_str: str) -> datetime:
 
     for fmt in timestamp_formats:
         try:
-            # Parse the timestamp and make it timezone-aware (UTC)
             naive_dt: datetime = datetime.strptime(timestamp_str, fmt)
             return naive_dt.replace(tzinfo=UTC)
         except ValueError:

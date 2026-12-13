@@ -13,12 +13,15 @@ def check(executable: str) -> None:
         report = Path(directory) / "startup.json"
         env = dict(os.environ, XDG_CONFIG_HOME=directory, TDM_SMOKE_REPORT=str(report), QT_QPA_PLATFORM="offscreen")
         env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
-        result = subprocess.run([executable, "--smoke-test"], env=env, capture_output=True, timeout=60)
+        # Only build tools or the explicitly supplied test binary run here, without a shell.
+        result = subprocess.run([executable, "--smoke-test"], env=env, capture_output=True, timeout=60)  # noqa: S603
         if result.returncode or not report.is_file():
-            raise RuntimeError(f"GUI startup failed ({result.returncode}): {result.stderr.decode(errors='replace')}")
+            message = f"GUI startup failed ({result.returncode}): {result.stderr.decode(errors='replace')}"
+            raise RuntimeError(message)
         data = json.loads(report.read_text())
         if not data.get("ui_ready") or data.get("qt") != "6.10.0":
-            raise RuntimeError(f"Unexpected GUI runtime: {data}")
+            message = f"Unexpected GUI runtime: {data}"
+            raise RuntimeError(message)
         print(f"Packaged GUI startup + WebEngine screen: PASS ({data})")
 
 

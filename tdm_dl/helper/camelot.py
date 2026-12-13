@@ -109,14 +109,12 @@ def key_to_alphanumeric(key: str, key_scale: KeyScale | str) -> str | None:
         >>> key_to_alphanumeric("FSharp", KeyScale.MAJOR)
         '2B'
     """
-    # Normalize key_scale to enum
     if isinstance(key_scale, str):
         try:
             key_scale = KeyScale(key_scale.upper())
         except ValueError:
             return None
 
-    # Normalize key input
     normalized_key = _normalize_key_input(key)
 
     return _KEY_TO_ALPHANUMERIC.get((normalized_key, key_scale))
@@ -140,14 +138,12 @@ def key_to_classic(key: str, key_scale: KeyScale | str) -> str | None:
         >>> key_to_classic("FSharp", KeyScale.MINOR)
         'F#m'
     """
-    # Normalize key_scale to enum
     if isinstance(key_scale, str):
         try:
             key_scale = KeyScale(key_scale.upper())
         except ValueError:
             return None
 
-    # Normalize key input (handle variations)
     normalized_key = _normalize_key_input(key)
 
     return _KEY_TO_CLASSIC.get((normalized_key, key_scale))
@@ -171,13 +167,10 @@ def classic_to_key(classic: str) -> tuple[str, KeyScale] | None:
     # Normalize input to handle case variations
     classic_normalized = classic.strip()
 
-    # Try direct lookup first
     if result := _CLASSIC_TO_KEY.get(classic_normalized):
         return result
 
-    # Try with different casing (e.g., "gm" -> "Gm")
     if len(classic_normalized) >= 2:
-        # Try capitalizing first letter
         classic_normalized = classic_normalized[0].upper() + classic_normalized[1:]
         return _CLASSIC_TO_KEY.get(classic_normalized)
 
@@ -275,18 +268,15 @@ def format_initial_key(key: str, key_scale: str, initial_key_format: CamelotNota
         >>> format_initial_key("C", "UNKNOWN", CamelotNotation.CLASSIC)
         ''
     """
-    # Early return for UNKNOWN values
     if not key or not key_scale or key == "UNKNOWN" or key_scale == "UNKNOWN":
         return ""
 
-    # Normalize format parameter to enum
     if isinstance(initial_key_format, str):
         try:
             initial_key_format = CamelotNotation(initial_key_format.lower())
         except ValueError:
             return ""
 
-    # Convert to requested format
     result: str | None = None
 
     if initial_key_format == CamelotNotation.CLASSIC:
@@ -294,7 +284,6 @@ def format_initial_key(key: str, key_scale: str, initial_key_format: CamelotNota
     elif initial_key_format == CamelotNotation.ALPHANUMERIC:
         result = key_to_alphanumeric(key, key_scale)
 
-    # Return formatted string or empty string if conversion failed
     return result if result is not None else ""
 
 
@@ -375,7 +364,6 @@ def _normalize_key_input(key: str) -> str:
     Returns:
         str: Normalized key (e.g., 'C', 'Eb', 'FSharp').
     """
-    # Remove spaces and convert to title case
     key_clean = key.replace(" ", "").replace("sharp", "Sharp").replace("#", "Sharp")
 
     # Handle flat notation

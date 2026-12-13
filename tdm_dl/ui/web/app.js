@@ -70,7 +70,7 @@ function call(action, payload = {}) {
     const timeout = setTimeout(() => {
       pending.delete(id);
       reject(new Error("This request timed out. Please try again."));
-    }, 90000);
+    }, payload.deep ? 3600000 : payload.inspect ? 600000 : 90000);
     pending.set(id, { resolve, reject, timeout });
     state.bridge.request(id, action, JSON.stringify(payload));
   });
@@ -100,7 +100,7 @@ function art(m) {
 function card(m) {
   if (m.kind === "page")
     return `<button class="genre-card" data-go="explore/${encodeURIComponent(m.id)}">${esc(m.title)}${icon("arrow")}</button>`;
-  return `<article class="card"><button class="card-main" data-open="${esc(key(m))}">${art(m)}<b class="card-name"><span title="${esc(m.title)}">${esc(m.title)}</span>${m.explicit ? '<span class="badge" title="Explicit content" aria-label="Explicit content">E</span>' : ""}</b></button><span class="sub">${m.artist ? artistLink(m) : esc(m.kind)}</span><small>${esc(m.kind.toUpperCase())}${["album", "playlist"].includes(m.kind) && m.duration > 0 ? " · " + formatDuration(m.duration) : ""}</small></article>`;
+  return `<article class="card"><button class="card-main" data-open="${esc(key(m))}">${art(m)}<b class="card-name"><span title="${esc(m.title)}">${esc(m.title)}</span>${m.explicit ? '<span class="badge" title="Explicit content" aria-label="Explicit content">E</span>' : ""}</b></button><span class="sub">${m.artist ? artistLink(m) : esc(tr(m.kind.charAt(0).toUpperCase() + m.kind.slice(1)))}</span><small>${esc(m.kind.toUpperCase())}${["album", "playlist"].includes(m.kind) && m.duration > 0 ? " · " + formatDuration(m.duration) : ""}</small></article>`;
 }
 function empty(title, message, action = "search", label = "Search music") {
   return `<div class="empty">${icon("music")}<h2>${esc(title)}</h2><p>${esc(message)}</p><button class="button" data-action="${action}">${esc(label)}</button></div>`;
@@ -130,7 +130,7 @@ function render() {
       )
       .join(
         "",
-      )}</nav><div class="sidebar-label">YOUR MUSIC</div><p class="side-note">Saved albums and playlists,<br>ready to take with you.</p><div class="sidebar-bottom"><a class="bottom-link ${r === "settings" ? "active" : ""}" href="#settings">${icon("settings")}Settings</a><a class="account" ${state.account.logged_in ? "data-tidal" : ""} href="#account"><span class="dot ${state.account.logged_in ? "" : "offline"}"></span>${state.preview ? "Design preview" : state.account.busy ? "Connecting to TIDAL…" : state.account.logged_in ? esc(state.account.name) : "Not signed in"}</a></div></aside><div class="shell">${state.preview ? '<div class="preview-banner">Design preview · TIDAL and downloads connect when opened in the desktop app.</div>' : ""}<header><button class="round" data-action="back" aria-label="Go back">${icon("left")}</button><button class="round" data-action="forward" aria-label="Go forward">${icon("right")}</button><form class="search" id="search-form">${icon("search")}<input id="query" aria-label="Search music" placeholder="Search or paste a TIDAL link" value="${esc(state.query)}"><kbd>⌘ K</kbd></form><div class="header-end"><button class="round" data-action="panel" aria-label="Open download queue">${icon("download")}</button>${state.account.logged_in ? `<a href="#account" class="avatar" aria-label="Open TIDAL account">${esc((state.account.name || "T").slice(0, 2).toUpperCase())}</a>` : `<button class="button primary" data-action="login" ${state.account.busy ? "disabled" : ""}>${state.account.busy ? "Connecting…" : "Log in"}</button>`}</div></header><main class="content" id="content">${content()}</main></div><div class="queue-footer"><button data-action="panel">${icon("download")}Download queue <small id="queue-count">${state.queue.items.length} items</small></button><div class="progress"><div id="footer-progress" style="width:${Math.max(0, state.queue.progress)}%"></div></div><small id="queue-mode">${state.queue.paused ? "Paused" : "Ready"}</small><button data-action="toggle_queue" aria-label="Pause or resume queue">${icon(state.queue.paused ? "play" : "pause")}</button></div>${state.panel ? `<div class="scrim" data-action="panel"></div><section class="queue-panel"><div class="section-head"><h2>Download queue</h2><button class="round" data-action="panel" aria-label="Close queue">${icon("close")}</button></div><div id="panel-queue">${queueRows()}</div><div class="toolbar"><a class="button" href="#downloads">View all downloads</a></div></section>` : ""}`;
+      )}</nav><div class="sidebar-bottom"><a class="bottom-link ${r === "settings" ? "active" : ""}" href="#settings">${icon("settings")}Settings</a><a class="account" ${state.account.logged_in ? "data-tidal" : ""} href="#account"><span class="dot ${state.account.logged_in ? "" : "offline"}"></span>${state.preview ? "Design preview" : state.account.busy ? "Connecting to TIDAL…" : state.account.logged_in ? esc(state.account.name) : "Not signed in"}</a></div></aside><div class="shell">${state.preview ? '<div class="preview-banner">Design preview · TIDAL and downloads connect when opened in the desktop app.</div>' : ""}<header><button class="round" data-action="back" aria-label="Go back">${icon("left")}</button><button class="round" data-action="forward" aria-label="Go forward">${icon("right")}</button><form class="search" id="search-form">${icon("search")}<input id="query" aria-label="Search music" placeholder="Search or paste a TIDAL link" value="${esc(state.query)}"></form><div class="header-end"><button class="round" data-action="panel" aria-label="Open download queue">${icon("download")}</button>${state.account.logged_in ? `<a href="#account" class="avatar" aria-label="Open TIDAL account">${esc((state.account.name || "T").slice(0, 2).toUpperCase())}</a>` : `<button class="button primary" data-action="login" ${state.account.busy ? "disabled" : ""}>${state.account.busy ? "Connecting…" : "Log in"}</button>`}</div></header><main class="content" id="content">${content()}</main></div><div class="queue-footer"><button data-action="panel">${icon("download")}Download queue <small id="queue-count">${state.queue.items.length} items</small></button><div class="progress"><div id="footer-progress" style="width:${Math.max(0, state.queue.progress)}%"></div></div><small id="queue-mode">${state.queue.paused ? "Paused" : "Ready"}</small><button data-action="toggle_queue" aria-label="Pause or resume queue">${icon(state.queue.paused ? "play" : "pause")}</button></div>${state.panel ? `<div class="scrim" data-action="panel"></div><section class="queue-panel"><div class="section-head"><h2>Download queue</h2><button class="round" data-action="panel" aria-label="Close queue">${icon("close")}</button></div><div id="panel-queue">${queueRows()}</div><div class="toolbar"><a class="button" href="#downloads">View all downloads</a></div></section>` : ""}`;
   attachImageFallbacks();
   translateUI();
 }
@@ -165,15 +165,14 @@ function content() {
     );
   const r = route();
   if (r === "settings") return settingsPage();
-  if (r === "downloads")
-    return `<div class="section-head"><div><p class="eyebrow">YOUR MUSIC, ON YOUR DEVICE</p><h1>Downloads</h1><p>Download progress and queue controls.</p></div><button class="button" data-action="clear_finished">Clear completed</button></div><div class="toolbar"><button class="button" data-action="toggle_queue">${icon(state.queue.paused ? "play" : "pause")}${state.queue.paused ? "Resume queue" : "Pause queue"}</button><span class="aside-note">Source quality and saved format follow your settings.</span></div><div id="downloads-queue">${queueRows()}</div>`;
+  if (r === "downloads") return downloadPage();
   if (r === "explore" || r.startsWith("explore/")) return explorePage();
   if (r.startsWith("detail/")) return detailPage();
   if (r === "search") return searchPage();
   const { albums, playlists } = state.library;
   if (r === "collection")
     return `<p class="eyebrow">MADE PERSONAL</p><div class="section-head"><h1>Your collection</h1><button class="button" data-action="retry">${icon("refresh")}Refresh</button></div>${albums.length ? section("Saved albums", albums) : ""}${playlists.length ? section("Your playlists", playlists) : ""}${!albums.length && !playlists.length ? empty("Your collection starts here", "Search for an artist, album, or playlist to start downloading.") : ""}`;
-  return `<div class="home-tabs"><button class="active" data-go="home">${state.account.logged_in ? "For you" : "Discover"}</button><button data-go="collection">Your collection</button><button data-go="downloads">Downloads</button></div>${!state.account.logged_in ? `<div class="account-summary"><div><b>Discover music on TIDAL</b><p>Explore public playlists and new releases. Log in to download your favorites.</p></div><button class="button primary" data-action="login">Log in</button></div>` : ""}${state.home.notice ? `<div class="notice">${esc(state.home.notice)} <button class="text-button" data-action="retry">Try again</button></div>` : ""}${state.home.sections.map((group) => section(group.title, group.items, "", false, true)).join("")}${!state.home.sections.length ? empty("Discover your next favorite", state.account.logged_in ? "Search for music or open your saved collection while recommendations are unavailable." : "Public recommendations will appear here when TIDAL is available.") : ""}`;
+  return `${!state.account.logged_in ? `<div class="account-summary"><div><b>Discover music on TIDAL</b><p>Explore public playlists and new releases. Log in to download your favorites.</p></div><button class="button primary" data-action="login">Log in</button></div>` : ""}${state.home.notice ? `<div class="notice">${esc(state.home.notice)} <button class="text-button" data-action="retry">Try again</button></div>` : ""}${state.home.sections.map((group) => section(group.title, group.items, "", false, true)).join("")}${!state.home.sections.length ? empty("Discover your next favorite", state.account.logged_in ? "Search for music or open your saved collection while recommendations are unavailable." : "Public recommendations will appear here when TIDAL is available.") : ""}`;
 }
 function loadingPage(message = "Loading your music…") {
   return `<div class="loading" role="status" aria-live="polite"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><p>${esc(message)}</p></div>`;
@@ -219,6 +218,15 @@ function searchRank(items, query) {
     )
     .map(({ item }) => item);
 }
+function recentPanel() {
+  if (!state.recent?.length) return "";
+  return `<section class="recent"><div class="section-head"><h2>Recent searches</h2>
+    <button class="button" data-tool="clear">Clear searches</button></div>
+    <div class="pref-tools">${state.recent.map((term, i) =>
+      `<span class="recent-term"><button data-tool="repeat" data-index="${i}" data-tidal>${esc(term)}</button>
+       <button aria-label="Remove search" data-tool="delete" data-index="${i}">×</button></span>`).join("")}</div></section>`;
+}
+
 function searchPage() {
   const filters = [
     "Top results",
@@ -262,7 +270,7 @@ function searchPage() {
         ? "Try a different name or choose another result type."
         : "Search by track, artist, album, or playlist.",
     );
-  return `<p class="eyebrow">FIND YOUR NEXT FAVORITE</p><h1>${state.query ? tr("Results for") + " “" + esc(state.query) + "”" : "Find your music"}</h1><div class="filters">${filters.map((f) => `<button data-filter="${f}" class="${f === state.filter || (f === "Top results" && state.filter === "All") || (f === "Profiles" && state.filter === "Artists") ? "active" : ""}">${f}</button>`).join("")}</div>${body}`;
+  return `<p class="eyebrow">FIND YOUR NEXT FAVORITE</p><h1>${state.query ? tr("Results for") + " “" + esc(state.query) + "”" : "Find your music"}</h1>${recentPanel()}<div class="filters">${filters.map((f) => `<button data-filter="${f}" class="${f === state.filter || (f === "Top results" && state.filter === "All") || (f === "Profiles" && state.filter === "Artists") ? "active" : ""}">${f}</button>`).join("")}</div>${body}`;
 }
 function artistLink(media) {
   return media.artist_id
@@ -279,15 +287,45 @@ function formatDuration(seconds) {
     : `${minutes}:${tail}`;
 }
 function qualityBadge(media) {
-  const label = media.quality || "";
-  if (!label) return "";
+  const label = media.atmos && ["Low", "High"].includes(media.quality) ? "" : media.quality || "";
+  const atmos = media.atmos ? '<span data-tidal class="audio-quality audio-quality--atmos">Atmos</span>' : "";
+  if (!label) return atmos;
   const tone = {"Hi-Res": "hires", "Lossless": "lossless", "High": "high", "Low": "low"}[label] || "other";
-  return `<span class="audio-quality audio-quality--${tone}" title="${esc(tr("Source quality"))}: ${esc(label)}">${esc(label)}</span>`;
+  return `<span data-tidal class="audio-quality audio-quality--${tone}" title="${esc(tr("Source quality"))}: ${esc(label)}">${esc(label)}</span>${atmos}`;
 }
 
 function trackTable(items, albumView = false) {
-  return `<div class="toolbar"><button class="button primary" data-action="download-selected">${icon("download")}Download selected <span id="selected-count">${state.selected.size || ""}</span></button></div><table class="tracks"><thead><tr><th><input type="checkbox" id="select-all" aria-label="Select all tracks" ${items.every((m) => state.selected.has(key(m))) ? "checked" : ""}></th><th class="track-number">#</th><th>Title</th>${albumView ? "" : '<th>Album</th><th class="quality-column">Quality</th>'}<th>Time</th><th></th></tr></thead><tbody>${items.map((m, index) => `<tr><td><input type="checkbox" data-select="${esc(key(m))}" aria-label="Select ${esc(m.title)}" ${state.selected.has(key(m)) ? "checked" : ""}></td><td class="track-number" data-tidal>${index + 1}</td><td><div class="track-title">${art(m)}<div><b>${esc(m.title)}${m.explicit ? '<span class="badge">E</span>' : ""}</b><small>${artistLink(m)}</small></div></div></td>${albumView ? "" : `<td class="muted album-cell" title="${esc(m.album)}">${esc(m.album)}</td><td class="quality-column">${qualityBadge(m) || "—"}</td>`}<td class="muted">${formatDuration(m.duration)}</td><td><button class="round" data-download="${esc(key(m))}" aria-label="Download ${esc(m.title)}">${icon("download")}</button></td></tr>`).join("")}</tbody></table>`;
+  return `<div class="toolbar"><button class="button primary" data-action="download-selected">${icon("download")}Download selected <span id="selected-count">${state.selected.size || ""}</span></button></div><table class="tracks"><thead><tr><th><input type="checkbox" id="select-all" aria-label="Select all tracks" ${items.every((m) => state.selected.has(key(m))) ? "checked" : ""}></th><th class="track-number">#</th><th>Title</th>${albumView ? "" : '<th>Album</th><th class="quality-column">Quality</th>'}<th>Time</th><th></th></tr></thead><tbody>${items.map((m, index) => `<tr><td><input type="checkbox" data-select="${esc(key(m))}" aria-label="Select ${esc(m.title)}" ${state.selected.has(key(m)) ? "checked" : ""}></td><td class="track-number" data-tidal>${index + 1}</td><td><div class="track-title">${art(m)}<div><b>${esc(m.title)}${m.explicit ? '<span class="badge">E</span>' : ""}${albumView && m.atmos ? qualityBadge({atmos:true}) : ""}</b><small>${artistLink(m)}</small></div></div></td>${albumView ? "" : `<td class="muted album-cell" title="${esc(m.album)}">${esc(m.album)}</td><td class="quality-column">${qualityBadge(m) || "—"}</td>`}<td class="muted">${formatDuration(m.duration)}</td><td><button class="round" data-download="${esc(key(m))}" aria-label="Download ${esc(m.title)}">${icon("download")}</button></td></tr>`).join("")}</tbody></table>`;
 }
+function fileChecks(tracks, space) {
+  const checked = tracks.filter(track => track.inspection);
+  const missing = checked.filter(track => track.inspection.status === "Missing");
+  return `<section class="file-checks">
+    ${space ? `<p class="muted">${tr("Estimated audio size")} ≈ ${fileSize(space.estimated)} · ${tr("Free space")} ${space.free < 0 ? "—" : fileSize(space.free)}
+      ${space.free >= 0 && space.free < space.estimated + 33554432 ? `<b class="file-warning">${tr("Insufficient disk space")}</b>` : ""}</p>` : ""}
+    <div class="file-actions"><button class="button" data-inspect="scan">${tr("Preview and check files")}</button>
+      <button class="button" data-inspect="deep">${tr("Full audio check")}</button>
+      ${missing.length ? `<button class="button primary" data-inspect="missing">${tr("Download missing tracks")} (${missing.length})</button>` : ""}
+      ${checked.length ? `<strong>${tr("Missing tracks")} · ${missing.length} / ${checked.length}</strong>
+      <button class="button" data-inspect="filter" aria-pressed="false">${tr("Show missing only")}</button>
+      <button class="button" data-inspect="close">${tr("Hide preview")}</button>` : ""}
+    </div>
+    ${checked.length ? `<p class="muted">${tr("Estimated paths in the download folder. Audio properties describe the saved file, not the original source.")}</p>
+    <div class="file-results">${checked.map(track => {
+      const info = track.inspection;
+      return `<article class="file-result" data-missing="${info.status === "Missing"}">
+        <div><b data-tidal>${esc(info.number)} · ${esc(track.title)}</b>
+        <small data-tidal>${[track.artist, track.album, info.isrc && "ISRC " + info.isrc, track.quality].filter(Boolean).map(esc).join(" · ")}</small>
+        <code data-tidal>${esc(info.filename || "—")}</code>
+        ${info.actual ? `<small>${tr("Saved file")} · <span data-tidal>${esc(info.actual)}</span></small>` : ""}
+        ${info.tags ? `<small>${tr("File tags")} · <span data-tidal>${esc(info.tags)}</span></small>` : ""}</div>
+        <div><b class="${info.status === "File found" ? "file-ok" : "file-warning"}">${esc(tr(info.status))}</b>
+        <small data-tidal>${esc(info.audio || "")}</small></div>
+      </article>`;
+    }).join("")}</div>` : ""}
+  </section>`;
+}
+
 function detailPage() {
   const d = state.detail;
   if (!d)
@@ -298,7 +336,7 @@ function detailPage() {
   const m = d.media;
   if (m.kind === "artist" && d.sections) return artistPage(d);
   const tracks = d.items.filter((m) => m.kind === "track");
-  return `<div class="hero">${art(m)}<div><p class="eyebrow">${esc(m.kind)}</p><h1>${esc(m.title)}</h1><p>${artistLink(m)}${d.items.length ? " · " + d.items.length + " " + tr("tracks") : ""}${m.duration > 0 ? " · " + formatDuration(m.duration) : ""}</p>${m.kind === "album" ? `<div class="album-meta">${m.release_date ? `<span data-tidal>${esc(m.release_date.slice(0, 4))}</span>` : ""}${qualityBadge(m)}</div>` : ""}</div></div><div class="toolbar"><button class="button primary" data-download="${esc(key(m))}">${icon("download")}Download ${esc(m.kind)}</button><span class="aside-note">${tr("Saved as")} ${m.kind === "video" ? (state.settings.video_convert_mp4 ? "MP4 video" : tr("Original video (.ts)")) : state.settings.audio_format === "alac" ? "Apple Lossless (.m4a)" : tr("Original audio")} · <a href="#settings">Change</a></span></div>${d.limited ? '<div class="notice">Showing the first 100 items. Download the whole album or playlist to include all items.</div>' : ""}${m.kind === "video" && !state.settings.video_download ? `<div class="notice">Video downloads are turned off. <a href="#settings">Enable video downloads in Preferences.</a></div>` : ""}${tracks.length ? trackTable(tracks, m.kind === "album") : m.kind === "video" ? `<p class="muted">${tr("Music video")} · ${formatDuration(m.duration)} · ${tr("Video quality")}: ${esc(state.settings.quality_video)}p. <a href="#settings">Video settings</a></p>` : `<div class="cards">${d.items.map(card).join("")}</div>`}`;
+  return `<div class="hero">${art(m)}<div><p class="eyebrow">${esc(tr(m.kind.charAt(0).toUpperCase() + m.kind.slice(1)))}</p><h1>${esc(m.title)}</h1><p>${artistLink(m)}${d.items.length ? " · " + d.items.length + " " + tr("tracks") : ""}${m.duration > 0 ? " · " + formatDuration(m.duration) : ""}</p>${m.kind === "album" ? `<div class="album-meta">${m.release_date ? `<span data-tidal>${esc(m.release_date.slice(0, 4))}</span>` : ""}${qualityBadge({...m, atmos: m.atmos || tracks.some(t => t.atmos)})}</div>` : ""}</div></div><div class="toolbar"><button class="button primary" data-download="${esc(key(m))}">${icon("download")}${esc(tr("Download " + m.kind))}</button><span class="aside-note">${tr("Saved as")} ${m.kind === "video" ? (state.settings.video_convert_mp4 ? tr("MP4 video") : tr("Original video (.ts)")) : state.settings.audio_format === "alac" ? "Apple Lossless (.m4a)" : tr("Original audio")} · <a href="#settings">Change</a></span></div>${d.limited ? '<div class="notice">Showing the first 100 items. Download the whole album or playlist to include all items.</div>' : ""}${m.kind === "video" && !state.settings.video_download ? `<div class="notice">Video downloads are turned off. <a href="#settings">Enable video downloads in Preferences.</a></div>` : ""}${tracks.length ? fileChecks(tracks, m.space) + trackTable(tracks, m.kind === "album") : m.kind === "video" ? `<p class="muted">${tr("Music video")} · ${formatDuration(m.duration)} · ${tr("Video quality")}: ${esc(state.settings.quality_video)}p. <a href="#settings">Video settings</a></p>` : `<div class="cards">${d.items.map(card).join("")}</div>`}`;
 }
 function explorePage() {
   const page = state.explore;
@@ -362,7 +400,7 @@ function artistCatalog(d) {
 }
 async function openSharedMedia(text) {
   const reference = await call("resolve_link", { text });
-  if (reference && reference.kind && reference.id) {
+  if (reference?.kind && reference.id) {
     state.query = "";
     navigate(`detail/${reference.kind}/${reference.id}`);
     return true;
@@ -379,27 +417,129 @@ function promotionCard(m) {
   const tag = m.kind === "external" ? "a" : "button";
   return `<${tag} class="card promotion-card" ${attributes}>${art(m)}<small class="promotion-label">${esc(m.eyebrow || "TIDAL")}</small><b>${esc(m.title)}</b><span class="sub">${esc(m.artist)}</span></${tag}>`;
 }
-function queueRows() {
-  const items = state.queue.items;
+let downloadFilter = "All";
+let historyQuery = "";
+let historyOffset = 0;
+let historyRows = [];
+let historyRequest = 0;
+
+function fileSize(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(2) + " GB";
+  return (bytes / 1e6).toFixed(2) + " MB";
+}
+
+function errorHelp(reason) {
+  const action = {
+    "Insufficient disk space": "Free space and retry",
+    "Folder access denied": "Choose a writable folder",
+    "Stereo stream received": "Try another release or disable Atmos for stereo",
+    "Atmos track not found": "Try another release or disable Atmos for stereo",
+    "Atmos stream unavailable": "Try another release or disable Atmos for stereo",
+    "Cannot verify Dolby Atmos": "Check FFmpeg support for E-AC-3 JOC",
+    "Conversion failed": "Check FFmpeg and the output format",
+    "Stream unavailable": "Check account access and source availability",
+    "Rate limited": "Wait and reduce concurrent downloads",
+    "Connection interrupted": "Check your connection and retry",
+    "File or network error": "Check the network and download folder"
+  };
+  const known = Object.hasOwn(action, reason);
+  return tr(known ? reason : "Transfer failed") + " — " + tr(known ? action[reason] : "Check the network and download folder");
+}
+
+function downloadSummary() {
+  const counts = new Map();
+  for (const job of state.queue.items) {
+    for (const row of job.tracks?.length ? job.tracks : [job]) {
+      const status = downloadStatus(row.status);
+      counts.set(status, (counts.get(status) ?? 0) + 1);
+    }
+  }
+  const totals = ["Completed", "Failed", "Skipped", "Queued"].map(status =>
+    `<span><strong>${counts.get(status) ?? 0}</strong> ${tr(status)}</span>`).join("");
+  const metrics = state.queue.metrics || {};
+  const active = state.queue.items.find(job => downloadStatus(job.status) === "Downloading");
+  let transfer = "";
+  if (active && metrics.elapsed && !state.queue.paused) {
+    const tracks = active.tracks || [];
+    const finished = tracks.filter(track => ["Completed", "Failed", "Skipped"].includes(downloadStatus(track.status))).length;
+    const fraction = tracks.length ? finished / tracks.length : state.queue.progress / 100;
+    const total = !tracks.length && metrics.expected >= metrics.transferred && metrics.expected
+      ? " / " + fileSize(metrics.expected) : "";
+    const seconds = fraction > 0 && fraction < 1 ? Math.ceil(metrics.elapsed * (1 - fraction) / fraction) : 0;
+    transfer = `<div class="transfer-rate">${fileSize(metrics.speed)}/s · ${fileSize(metrics.transferred)}${total} · ${tr("Estimated time left")} ${seconds ? formatDuration(seconds) : "—"}</div>`;
+  }
+  return `${state.queue.offline ? `<p class="file-warning" role="status">${tr("Offline. Waiting to reconnect…")}</p>` : ""}<div class="download-totals">${totals}</div>${transfer}`;
+}
+
+function downloadPage() {
+  const history = downloadFilter === "History";
+  const tabs = ["All", "Downloading", "Queued", "Completed", "Failed", "Skipped", "History"];
+  return `<div class="section-head"><h1>Downloads</h1>${history ? "" : `<div class="download-actions"><button class="button" data-report>${tr("Export diagnostics")}</button><button class="button" data-action="toggle_queue">${icon(state.queue.paused ? "play" : "pause")}${tr(state.queue.paused ? "Resume queue" : "Pause queue")}</button><button class="button" data-action="clear_finished">Clear completed</button></div>`}</div>
+    <div class="download-tabs">${tabs.map(tab => `<button data-action="queue-filter" data-tab="${tab}" aria-pressed="${tab === downloadFilter}">${tr(tab)}</button>`).join("")}</div>
+    ${history ? `<form id="history-search"><input type="search" aria-label="${tr("Search history")}" placeholder="${tr("Search history")}" value="${esc(historyQuery)}"><button class="button">Search</button><button type="button" class="button" data-action="history-refresh">Refresh</button></form><div id="history-list">${historyList()}</div>` :
+      `<div id="queue-summary">${downloadSummary()}</div><div id="downloads-queue">${queueRows(downloadFilter)}</div>`}`;
+}
+
+function historyList() {
+  const rows = historyRows.slice(0, 50).map(row => `<div class="queue-row"><div class="queue-info"><b data-tidal>${esc(row.title)}</b><small data-tidal>${new Date(row.saved * 1000).toLocaleString(state.settings.interface_language)} · ${fileSize(row.size)} · ${esc(row.actual || tr("Unverified format"))}</small></div><button class="round" data-action="open-folder" data-receipt="${row.id}" aria-label="Open folder" title="Open folder">${icon("folder")}</button></div>`).join("");
+  return (rows || `<p>${tr("Nothing here yet")}</p>`) +
+    `<div class="download-actions">${historyOffset ? '<button class="button" data-action="history-prev">Previous</button>' : ""}${historyRows.length > 50 ? '<button class="button" data-action="history-next">Next</button>' : ""}</div>`;
+}
+
+async function loadHistory(offset = 0) {
+  const request = ++historyRequest;
+  try {
+    const rows = await call("history", { query: historyQuery, offset });
+    if (request !== historyRequest) return;
+    historyRows = rows;
+    historyOffset = offset;
+    const list = document.getElementById("history-list");
+    if (list) {
+      list.innerHTML = historyList();
+      translateUI();
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+const expandedDownloads = new Map();
+function downloadStatus(status) {
+  if (status.includes("✅")) return "Completed";
+  if (status.includes("❌")) return "Failed";
+  if (status.includes("↪")) return "Skipped";
+  if (status.includes("▶")) return "Downloading";
+  return "Queued";
+}
+function queueTracks(job) {
+  const tracks = job.tracks || [];
+  if (!tracks.length) return "";
+  const expanded = expandedDownloads.get(job.id) ?? downloadStatus(job.status) === "Downloading";
+  const completed = tracks.filter((track) => ["Completed", "Skipped"].includes(downloadStatus(track.status))).length;
+  return `<button class="button queue-details" data-queue-details="${esc(job.id)}" aria-expanded="${expanded}">${tr(expanded ? "Hide tracks" : "Show tracks")} <span data-tidal>${completed}/${tracks.length}</span></button>${expanded ? `<ol class="queue-tracks">${tracks.map((track, position) => {
+    const status = downloadStatus(track.status);
+    return `<li><span class="queue-track-number">${position + 1}</span><b data-tidal>${esc(track.title)}${track.error ? `<small class="download-error">${esc(errorHelp(track.error))}</small>` : ""}</b><span class="queue-status ${status === "Failed" ? "failed" : status === "Completed" ? "done" : ""}">${tr(status)}</span>${status === "Failed" && downloadStatus(job.status) === "Failed" ? `<button class="round" data-retry-track="${esc(job.id)}" data-position="${position}" aria-label="Retry download" title="Retry download">${icon("refresh")}</button>` : ""}</li>`;
+  }).join("")}</ol>` : ""}`;
+}
+function queueRows(filter = "All") {
+  const items = state.queue.items.filter(job => filter === "All" || downloadStatus(job.status) === filter);
+  if (!items.length && state.queue.items.length) return `<p>${tr("Nothing here yet")}</p>`;
   if (!items.length)
     return empty(
       "Your queue is clear",
       "Choose music and add it to your downloads.",
     );
+  let hasEarlierWaiting = false;
   return items
     .map((j) => {
       const done = j.status.includes("✅");
       const active = j.status.includes("▶");
-      const label = done
-        ? "Completed"
-        : j.status.includes("❌")
-          ? "Failed"
-          : j.status.includes("↪")
-            ? "Skipped"
-            : active
-              ? "Downloading"
-              : "Queued";
-      return `<div class="queue-row"><div class="queue-symbol">${icon(done ? "check" : "music")}</div><div class="queue-info"><b data-tidal title="${esc(j.title)}">${esc(j.title)}</b><small><span data-tidal>${esc(j.kind)} · ${esc(j.quality)}</span> ${tr("source")}</small>${active ? `<div class="progress"><div style="width:${Math.max(0, state.queue.progress)}%"></div></div>` : ""}</div><span class="queue-status ${done ? "done" : ""}">${label}</span><button class="round" data-cancel="${esc(j.id)}" aria-label="Remove ${esc(j.title)}">${icon("close")}</button></div>`;
+      const failed = j.status.includes("❌");
+      const waiting = j.status.includes("⏳");
+      const canMove = waiting && hasEarlierWaiting;
+      if (waiting) hasEarlierWaiting = true;
+      const label = downloadStatus(j.status);
+      return `<div class="queue-entry"><div class="queue-row"><div class="queue-symbol">${icon(done ? "check" : "music")}</div><div class="queue-info"><b data-tidal title="${esc(j.title)}">${esc(j.title)}</b><small><span data-tidal>${esc(tr(j.kind))} · ${done && j.actual ? esc(j.actual) : failed && ["Stereo stream received", "Atmos track not found", "Atmos stream unavailable", "Cannot verify Dolby Atmos"].includes(j.error) ? "Dolby Atmos" : esc(j.quality) + " " + tr("source")}</span></small>${active ? `<div class="progress"><div style="width:${Math.max(0, state.queue.progress)}%"></div></div>` : ""}</div><span class="queue-status ${done ? "done" : failed ? "failed" : ""}">${label}</span>${j.folder ? `<button class="round" data-action="open-folder" data-id="${esc(j.id)}" aria-label="Open folder" title="Open folder">${icon("folder")}</button>` : ""}${failed ? `<button class="round" data-retry-download="${esc(j.id)}" aria-label="Retry download" title="Retry download">${icon("refresh")}</button>` : ""}${canMove ? `<button class="round queue-move" data-move-download="${esc(j.id)}" aria-label="Move earlier in queue" title="Move earlier in queue">${icon("left")}</button>` : ""}<button class="round" data-cancel="${esc(j.id)}" aria-label="Remove ${esc(j.title)}">${icon("close")}</button></div>${failed && j.error && !j.tracks?.length ? `<p class="download-error">${esc(errorHelp(j.error))}</p>` : ""}${queueTracks(j)}</div>`;
     })
     .join("");
 }
@@ -408,6 +548,8 @@ const settingGroups = [
     "Interface",
     "Choose how the application is displayed.",
     [
+      ["notify_finished", "Download notifications", "check"],
+      ["minimize_to_tray", "Minimize to tray", "check"],
       [
         "interface_language",
         "Application language",
@@ -415,6 +557,9 @@ const settingGroups = [
         [
           ["en", "English"],
           ["th", "ไทย"],
+          ["ja", "日本語"],
+          ["zh-CN", "简体中文"],
+          ["es", "Español"],
         ],
       ],
     ],
@@ -449,7 +594,7 @@ const settingGroups = [
         "Download Dolby Atmos",
         "check",
         null,
-        "Atmos tracks keep their original format.",
+        "Save Atmos tracks separately. If Atmos cannot be verified, stop instead of saving stereo.",
       ],
       ["extract_flac", "Extract FLAC from MP4", "check"],
       ["video_download", "Download videos", "check"],
@@ -495,6 +640,7 @@ const settingGroups = [
       ],
       ["playlist_create", "Create playlist files", "check"],
       ["download_delay", "Delay between downloads", "check"],
+      ["auto_retries", "Automatic retries", "number"],
       ["downloads_concurrent_max", "Concurrent downloads", "number"],
       [
         "quality_video",
@@ -553,8 +699,27 @@ function updatePanel() {
   const info = state.appUpdate;
   return `<section class="settings-section"><h2>${tr("App updates")}</h2><p>${info ? esc(tr("Installed version")) + ": " + esc(info.current) + " · " + esc(tr("Latest version")) + ": " + esc(info.latest) : esc(tr("Check for a newer version of TDM Downloader."))}</p><p role="status">${esc(state.updateError || (info ? tr(info.available ? "A new version is available" : "You're up to date") : ""))}</p><div class="toolbar"><button class="button" data-action="check-update" ${state.checkingUpdate ? "disabled" : ""}>${tr("Check for updates")}</button>${info?.available ? `<a class="button primary" href="${esc(info.url)}">${tr("Download update")}</a>` : ""}</div><p>${tr("Download the update, close the app, then replace the installed application. Your settings are kept.")}</p></section>`;
 }
+function preferenceTools() {
+  return `<section class="settings-section"><h2>Download presets</h2>
+    <p>Presets and exports use saved settings. Save changes first.</p>
+    <div class="pref-tools"><input id="preset-name" maxlength="60" placeholder="Preset name" aria-label="Preset name">
+    <button class="button" data-tool="save">Save preset</button></div>
+    <div id="preset-list">${presetList()}</div>
+    <h2>Settings backup</h2><p>Account data, history, local paths and presets are excluded.</p>
+    <div class="pref-tools"><button class="button" data-tool="export">Export settings</button>
+    <button class="button" data-tool="import">Import settings</button></div></section>`;
+}
+
+function presetList() {
+  return (state.presets || []).map(({name}, i) =>
+    `<div class="pref-tools"><b data-tidal>${esc(name)}</b>
+      <button class="button" data-tool="apply" data-index="${i}">Load preset</button>
+      <button class="button" data-tool="remove" data-index="${i}">Delete preset</button></div>`
+  ).join("");
+}
+
 function settingsPage() {
-  return `<div class="settings"><p class="eyebrow">MAKE IT YOURS</p><h1>Preferences</h1><p>All download options from the original Preferences, organized in one place.</p><div class="account-summary"><div><b ${state.account.logged_in ? "data-tidal" : ""}>${state.account.logged_in ? esc(state.account.name) : "TIDAL account"}</b><p>${state.account.logged_in ? "Signed in" : state.account.busy ? "Connecting…" : "Not signed in"}</p></div><a class="button" href="#account">Manage account</a></div>${updatePanel()}<form id="settings-form">${settingGroups.map(([title, sub, rows]) => `<section class="settings-section"><h2>${title}</h2><p style="font-size:12px">${sub}</p>${rows.map(([name, label, type, options, hint]) => `<div class="setting-row"><div><label for="s-${name}">${label}</label>${hint || state.settingsHelp[name] ? `<p id="help-${name}">${esc(hint || state.settingsHelp[name])}</p>` : ""}</div>${type === "select" ? `<select name="${name}" id="s-${name}" aria-describedby="help-${name}">${options.map(([v, l]) => `<option value="${v}" ${state.settings[name] === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : type === "check" ? `<input type="checkbox" name="${name}" id="s-${name}" aria-describedby="help-${name}" ${state.settings[name] ? "checked" : ""}>` : `<div class="field-action"><input type="${type === "number" ? "number" : "text"}" name="${name}" id="s-${name}" aria-describedby="help-${name}" value="${esc(state.settings[name])}" ${type === "number" ? (name === "album_track_num_pad_min" ? 'min="0" max="99"' : 'min="1" max="20"') : ""}>${["folder", "ffmpeg"].includes(type) ? `<button type="button" data-choose="${type}" aria-label="Choose ${label}">${icon("folder")}</button>` : ""}</div>`}</div>`).join("")}</section>`).join("")}<div class="settings-save"><span class="muted">Includes all options from the original Preferences.</span><button class="button primary" type="submit">Save changes</button></div></form><section class="settings-section"><h2>Support TDM Downloader</h2><p>Free and open source. Contributions are optional and help with maintenance and development.</p><a class="button" href="https://ko-fi.com/tdm_downloader">Support on Ko-fi ${icon("arrow")}</a></section></div>`;
+  return `<div class="settings"><p class="eyebrow">MAKE IT YOURS</p><h1>Preferences</h1><p>All download options from the original Preferences, organized in one place.</p><div class="account-summary"><div><b ${state.account.logged_in ? "data-tidal" : ""}>${state.account.logged_in ? esc(state.account.name) : "TIDAL account"}</b><p>${state.account.logged_in ? "Signed in" : state.account.busy ? "Connecting…" : "Not signed in"}</p></div><a class="button" href="#account">Manage account</a></div>${updatePanel()}${preferenceTools()}<form id="settings-form">${settingGroups.map(([title, sub, rows]) => `<section class="settings-section"><h2>${title}</h2><p style="font-size:12px">${sub}</p>${rows.map(([name, label, type, options, hint]) => `<div class="setting-row"><div><label for="s-${name}">${label}</label>${hint || state.settingsHelp[name] ? `<p id="help-${name}">${esc(hint || state.settingsHelp[name])}</p>` : ""}</div>${type === "select" ? `<select name="${name}" id="s-${name}" aria-describedby="help-${name}">${options.map(([v, l]) => `<option value="${v}" ${state.settings[name] === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : type === "check" ? `<input type="checkbox" name="${name}" id="s-${name}" aria-describedby="help-${name}" ${state.settings[name] ? "checked" : ""}>` : `<div class="field-action"><input type="${type === "number" ? "number" : "text"}" name="${name}" id="s-${name}" aria-describedby="help-${name}" value="${esc(state.settings[name])}" ${type === "number" ? (name === "auto_retries" ? 'min="0" max="5"' : name === "album_track_num_pad_min" ? 'min="0" max="99"' : 'min="1" max="20"') : ""}>${["folder", "ffmpeg"].includes(type) ? `<button type="button" data-choose="${type}" aria-label="Choose ${label}">${icon("folder")}</button>` : ""}</div>`}</div>`).join("")}</section>`).join("")}<div class="settings-save"><span class="muted">Includes all options from the original Preferences.</span><button class="button primary" type="submit">Save changes</button></div></form><section class="settings-section"><h2>Support TDM Downloader</h2><p>Free and open source. Contributions are optional and help with maintenance and development.</p><a class="button" href="https://ko-fi.com/tdm_downloader">Support on Ko-fi ${icon("arrow")}</a></section></div>`;
 }
 function allMedia() {
   return [
@@ -622,6 +787,11 @@ async function loadRoute() {
       result = await call("library");
     } else if (r === "search") {
       destination = "results";
+      const recent = await call("recent_searches", {
+        operation: "list"
+      }).catch(() => []);
+      if (version !== state.version) return;
+      state.recent = recent;
       result = state.query.trim()
         ? await call("search", { query: state.query })
         : [];
@@ -632,6 +802,9 @@ async function loadRoute() {
       result = await call("detail", { kind, id });
     } else if (r === "settings") {
       destination = "settings";
+      const presets = await call("presets").catch(() => []);
+      if (version !== state.version) return;
+      state.presets = presets;
       result = await call("settings");
     }
     if (version !== state.version) return;
@@ -645,13 +818,14 @@ async function loadRoute() {
     render();
   }
 }
-async function enqueue(items) {
+async function enqueue(items, missing) {
   try {
     if (!items.length) {
       toast("Select at least one track.");
       return;
     }
     const result = await call("enqueue", {
+      missing,
       items: items.map(({ id, kind }) => ({ id, kind })),
     });
     toast(
@@ -670,6 +844,10 @@ async function pollAccount() {
   if (!state.bridge) return;
   const previous = state.account;
   const next = await call("account");
+  if (!next.logged_in) {
+    state.recent = [];
+    state.query = "";
+  }
   state.account = next;
   if (previous.logged_in !== next.logged_in) {
     state.version++;
@@ -699,13 +877,28 @@ async function pollAccount() {
     }
   }
 }
-async function pollQueue() {
+async function pollQueue(force = false) {
   if (!state.bridge) return;
   try {
     state.queue = await call("queue");
+    for (const id of expandedDownloads.keys()) {
+      if (!state.queue.items.some((job) => job.id === id)) expandedDownloads.delete(id);
+    }
+    const summary = document.getElementById("queue-summary");
+    if (summary) summary.innerHTML = downloadSummary();
     for (const id of ["panel-queue", "downloads-queue"]) {
       const el = document.getElementById(id);
-      if (el) el.innerHTML = queueRows();
+      if (!el) continue;
+      const focused = el.contains(document.activeElement) ? document.activeElement : null;
+      const marker = focused && Object.entries(focused.dataset).find(([name]) =>
+        ["queueDetails", "retryTrack", "cancel", "retryDownload", "moveDownload"].includes(name));
+      el.innerHTML = queueRows(id === "downloads-queue" ? downloadFilter : "All");
+      if (marker && !force) {
+        const [action, value] = marker;
+        const replacement = [...el.querySelectorAll("button")].find(({ dataset }) =>
+          dataset[action] === value && dataset.position === focused.dataset.position);
+        replacement?.focus({ preventScroll: true });
+      }
     }
     const count = document.getElementById("queue-count");
     if (count) count.textContent = `${state.queue.items.length} items`;
@@ -716,9 +909,9 @@ async function pollQueue() {
     translateUI();
     const mode = document.getElementById("queue-mode");
     if (mode)
-      mode.textContent = state.queue.paused
+      mode.textContent = state.queue.offline ? tr("Offline. Waiting to reconnect…") : state.queue.paused
         ? tr("Paused")
-        : state.queue.items.length
+        : state.queue.items.some(job => ["Queued", "Downloading"].includes(downloadStatus(job.status)))
           ? tr("Queue active")
           : tr("Ready");
   } catch (e) {
@@ -739,9 +932,102 @@ function attachImageFallbacks() {
     );
   });
 }
+async function desktopTool({tool, index}) {
+  if (tool === "repeat") {
+    state.query = state.recent[index];
+    state.filter = "All";
+    await call("recent_searches", {operation:"add", term:state.query}).catch(() => {});
+    navigate("search");
+  } else if (tool === "delete" || tool === "clear") {
+    state.recent = await call("recent_searches", {operation: tool, term: state.recent[index]});
+    render();
+  } else if (tool === "export" || tool === "import") {
+    if (tool === "import" && !confirm(tr("Replace saved settings?"))) return;
+    if (await call(tool + "_preferences")) {
+      if (tool === "import") await loadRoute();
+      toast(tool === "import" ? "Settings saved." : "Backup saved");
+    }
+  } else if (tool === "apply") {
+    const form = document.getElementById("settings-form");
+    for (const [key, value] of Object.entries(state.presets[index].values)) {
+      const field = form.elements.namedItem(key);
+      if (!field) continue;
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = value;
+    }
+    toast("Preset loaded. Save changes to apply.");
+  } else {
+    const input = document.getElementById("preset-name");
+    const name = tool === "save" ? input.value.trim() : state.presets[index].name;
+    if (!name) return input.focus();
+    if (tool === "save" && state.presets.some(p => p.name === name) &&
+        !confirm(tr("Replace preset?"))) return;
+    state.presets = await call("presets", {name, delete: tool === "remove"});
+    input.value = "";
+    document.getElementById("preset-list").innerHTML = presetList();
+    translateUI();
+  }
+}
+
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-report]")) {
+    try { if (await call("diagnostics")) toast("Report saved"); }
+    catch (error) { toast(error.message); }
+    return;
+  }
+  const inspect = e.target.closest("[data-inspect]");
+  if (inspect) {
+    const detail = state.detail;
+    if (inspect.dataset.inspect === "missing") {
+      const missing = detail.items.filter(item => item.inspection?.status === "Missing");
+      if (!missing.length) return;
+      inspect.disabled = true;
+      try {
+        if (detail.media.kind === "track") await enqueue(missing);
+        else await enqueue([detail.media], missing.map(item => item.id));
+      } finally { inspect.disabled = false; }
+      return;
+    }
+    if (inspect.dataset.inspect === "filter") {
+      const active = inspect.getAttribute("aria-pressed") !== "true";
+      inspect.setAttribute("aria-pressed", String(active));
+      inspect.closest(".file-checks").classList.toggle("missing-only", active);
+      return;
+    }
+    if (inspect.dataset.inspect === "close") {
+      detail.items.forEach(item => delete item.inspection);
+      render();
+      return;
+    }
+    const version = state.version;
+    const controls = inspect.closest(".file-actions").querySelectorAll("button");
+    controls.forEach(button => button.disabled = true);
+    inspect.textContent = tr("Checking files…");
+    try {
+      const {kind, id} = detail.media;
+      const result = await call("detail", {kind, id, inspect: true, deep: inspect.dataset.inspect === "deep"});
+      if (version !== state.version || state.detail !== detail) return;
+      if (!result.items.some(item => item.inspection)) throw Error("Cannot check file");
+      state.detail = result;
+      render();
+      document.querySelector('[data-inspect="scan"]')?.focus({preventScroll:true});
+    } catch (error) { toast(error.message); }
+    finally {
+      controls.forEach(button => button.disabled = false);
+      inspect.textContent = tr(inspect.dataset.inspect === "deep" ? "Full audio check" : "Preview and check files");
+    }
+    return;
+  }
+  const tool = e.target.closest("[data-tool]");
+  if (tool) {
+    tool.disabled = true;
+    try { await desktopTool(tool.dataset); }
+    catch (error) { toast(error.message); }
+    finally { tool.disabled = false; }
+    return;
+  }
   const button = e.target.closest(
-    "[data-catalog-sort],[data-artist-view],[data-explore-section],[data-artist-more],[data-artist-section],[data-action],[data-go],[data-open],[data-filter],[data-download],[data-cancel],[data-choose]",
+    "[data-catalog-sort],[data-artist-view],[data-explore-section],[data-artist-more],[data-artist-section],[data-action],[data-go],[data-open],[data-filter],[data-download],[data-cancel],[data-retry-download],[data-move-download],[data-queue-details],[data-retry-track],[data-choose]",
   );
   if (!button) return;
   if (button.dataset.catalogSort) {
@@ -856,16 +1142,46 @@ document.addEventListener("click", async (e) => {
     }
     return;
   }
-  if (button.dataset.cancel) {
+  const { cancel, retryDownload, moveDownload, queueDetails, retryTrack, position } = button.dataset;
+  if (queueDetails) {
+    expandedDownloads.set(queueDetails, button.getAttribute("aria-expanded") !== "true");
+    const queue = button.closest("#downloads-queue, #panel-queue");
+    queue.innerHTML = queueRows(queue.id === "downloads-queue" ? downloadFilter : "All");
+    translateUI();
+    const toggle = [...queue.querySelectorAll("[data-queue-details]")].find((el) => el.dataset.queueDetails === queueDetails);
+    toggle?.focus();
+    return;
+  }
+  if (cancel || retryDownload || moveDownload || retryTrack) {
     try {
-      await call("cancel", { id: button.dataset.cancel });
-      await pollQueue();
+      const action = cancel ? "cancel" : retryTrack ? "retry_download_track" : retryDownload ? "retry_download" : "move_download_earlier";
+      await call(action, { id: cancel || retryTrack || retryDownload || moveDownload, position: Number(position) });
+      await pollQueue(true);
     } catch (error) {
       toast(error.message);
     }
     return;
   }
   const a = button.dataset.action;
+  if (a === "queue-filter") {
+    downloadFilter = button.dataset.tab;
+    render();
+    if (downloadFilter === "History") await loadHistory();
+    return;
+  }
+  if (a === "open-folder") {
+    try {
+      const opened = await call("open_folder", { id: button.dataset.id, receipt: Number(button.dataset.receipt) });
+      if (!opened) toast("Folder unavailable");
+    } catch (error) {
+      toast(error.message);
+    }
+    return;
+  }
+  if (a?.startsWith("history-")) {
+    await loadHistory(a === "history-next" ? historyOffset + 50 : a === "history-prev" ? Math.max(0, historyOffset - 50) : 0);
+    return;
+  }
   if (a === "check-update") { await checkAppUpdate(); return; }
   if (a === "scroll-left" || a === "scroll-right") {
     const row = button.closest("section").querySelector(".cards");
@@ -979,6 +1295,12 @@ document.addEventListener("paste", async (e) => {
   }
 });
 document.addEventListener("submit", async (e) => {
+  if (e.target.id === "history-search") {
+    e.preventDefault();
+    historyQuery = e.target.querySelector("input").value.trim();
+    await loadHistory();
+    return;
+  }
   e.preventDefault();
   if (e.target.id === "search-form") {
     state.query = document.getElementById("query").value;
@@ -989,6 +1311,7 @@ document.addEventListener("submit", async (e) => {
       toast(error.message);
       return;
     }
+    await call("recent_searches", {operation:"add", term:state.query}).catch(() => {});
     navigate("search");
   } else if (e.target.id === "settings-form") {
     const payload = {};
@@ -1031,10 +1354,6 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     return;
   }
-  if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-    e.preventDefault();
-    document.getElementById("query")?.focus();
-  }
   if (e.key === "Escape" && state.panel) {
     state.panel = false;
     render();
@@ -1042,6 +1361,13 @@ document.addEventListener("keydown", (e) => {
 });
 addEventListener("hashchange", () => {
   state.panel = false;
+  if (route() !== "downloads") {
+    downloadFilter = "All";
+    historyRows = [];
+    historyQuery = "";
+    historyOffset = 0;
+    historyRequest++;
+  }
   window.scrollTo(0, 0);
   loadRoute();
 });
@@ -1099,6 +1425,7 @@ if (window.qt && window.QWebChannel) {
     metadata_cover_dimension: "origin",
     download_base_path: "~/Music",
     path_binary_ffmpeg: "/usr/local/bin/ffmpeg",
+    auto_retries: 2,
     downloads_concurrent_max: 3,
     extract_flac: true,
     metadata_cover_embed: true,

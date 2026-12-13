@@ -9,7 +9,6 @@ from tdm_dl.download import Download
 
 
 class TestDownloadCancellation:
-
     @pytest.fixture
     def mock_settings(self):
         settings = MagicMock()

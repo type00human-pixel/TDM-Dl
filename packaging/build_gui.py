@@ -5,16 +5,27 @@ import hashlib
 import platform
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
-
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(*args: str) -> None:
-    subprocess.run(args, cwd=ROOT, check=True)
+    # Only build tools or the explicitly supplied test binary run here, without a shell.
+    subprocess.run(args, cwd=ROOT, check=True)  # noqa: S603
+
+
+def _archive_app(app: Path, archive: Path, system: str) -> None:
+    """Preserve macOS bundle metadata when archiving."""
+    if system == "Darwin":
+        run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(archive))
+    else:
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            for path in sorted(app.rglob("*")):
+                if path.is_file():
+                    z.write(path, path.relative_to(app.parent))
 
 
 def main() -> None:
@@ -59,13 +70,7 @@ def main() -> None:
     releases = ROOT / "dist" / "releases"
     releases.mkdir(parents=True, exist_ok=True)
     archive = releases / f"TDM-Downloader-GUI-{version}-{label}.zip"
-    if system == "Darwin":
-        run("/usr/bin/ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", str(app), str(archive))
-    else:
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
-            for path in sorted(app.rglob("*")):
-                if path.is_file():
-                    z.write(path, path.relative_to(output))
+    _archive_app(app, archive, system)
     note = f"""TDM Downloader GUI {version} / {label}
 
 Official release of the TDM Downloader desktop GUI.
@@ -97,12 +102,11 @@ AGPL-3.0-only. License, original credits, corresponding source and build scripts
     with zipfile.ZipFile(archive) as z:
         bad = z.testzip()
         if bad:
-            raise RuntimeError(f"Corrupt ZIP member: {bad}")
-    h = hashlib.sha256()
+            message = f"Corrupt ZIP member: {bad}"
+            raise RuntimeError(message)
     with archive.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            h.update(chunk)
-    archive.with_suffix(".sha256").write_text(f"{h.hexdigest()}  {archive.name}\n")
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    archive.with_suffix(".sha256").write_text(f"{digest}  {archive.name}\n")
     print(f"GUI archive ready: {archive}")
 
 

@@ -60,13 +60,11 @@ def test_alac_preserves_high_resolution_audio_and_supports_tags(tmp_path: pathli
     downloader.settings = SimpleNamespace(data=Settings(path_binary_ffmpeg=ffmpeg_path))
     downloader.fn_logger = MagicMock()
     output: pathlib.Path = downloader._convert_alac(source)
-    result: subprocess.CompletedProcess[str] = (
-        subprocess.run(  # noqa: S603 - fixed FFmpeg arguments and pytest temporary paths
-            [shutil.which("ffprobe") or "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+    result: subprocess.CompletedProcess[str] = subprocess.run(  # noqa: S603 - fixed FFmpeg arguments and pytest temporary paths
+        [shutil.which("ffprobe") or "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(output)],
+        check=True,
+        capture_output=True,
+        text=True,
     )
     stream: dict[str, object] = json.loads(result.stdout)["streams"][0]
     assert stream["codec_name"] == "alac"

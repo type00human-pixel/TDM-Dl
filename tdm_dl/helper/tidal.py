@@ -65,10 +65,8 @@ def name_builder_item(media: Track | Video) -> str:
 
 def get_tidal_media_id(url_or_id_media: str) -> str:
 
-    id_dirty = url_or_id_media.rsplit("/", 1)[-1]
-    id_media = id_dirty.rsplit("?", 1)[0]
-
-    return id_media
+    last_segment = url_or_id_media.rsplit("/", 1)[-1]
+    return last_segment.rsplit("?", 1)[0]
 
 
 def get_tidal_media_type(url_media: str) -> MediaType | bool:
@@ -129,7 +127,6 @@ def search_results_all(
                     result[key] += value
                     tmp_done = False
 
-        # Next page
         offset += limit
         done = tmp_done
 
@@ -161,15 +158,9 @@ def items_results_all(
 
 
 def all_artist_album_ids(media_artist: Artist) -> list[int]:
-    result: list[int] = []
-    func_get_items_media: list[Callable] = [media_artist.get_albums, media_artist.get_ep_singles]
-    albums: list[Album] = paginate_results(func_get_items_media)
-
-    for album in albums:
-        if album.id is not None:
-            result.append(album.id)
-
-    return result
+    fetchers: list[Callable] = [media_artist.get_albums, media_artist.get_ep_singles]
+    albums: list[Album] = paginate_results(fetchers)
+    return [album.id for album in albums if album.id is not None]
 
 
 def paginate_results[MediaItem](func_get_items_media: list[Callable[..., list[MediaItem]]]) -> list[MediaItem]:
@@ -188,7 +179,6 @@ def paginate_results[MediaItem](func_get_items_media: list[Callable[..., list[Me
 
             if bool(tmp_result):
                 result += tmp_result
-                # Get the next page in the next iteration.
                 offset += limit
             else:
                 done = True
@@ -213,7 +203,6 @@ def user_media_lists(session: Session) -> dict[str, list]:
         return {"playlists": [], "mixes": []}
     playlists = session.user.favorites.playlists_paginated()
 
-    # Fetch root-level folders manually (no paginated version available)
     folders = []
     offset = 0
     limit = 50
@@ -227,10 +216,8 @@ def user_media_lists(session: Session) -> dict[str, list]:
             break
         offset += limit
 
-    # Combine folders and playlists
     all_playlists = folders + playlists
 
-    # Get mixes
     try:
         categories = session.mixes().categories or []
         category_items = categories[0].items if categories else []
